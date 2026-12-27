@@ -111,11 +111,13 @@ def configured_reviewer_logins() -> set[str]:
     return handles
 
 
-def reviewer_policy() -> tuple[int, int]:
+def reviewer_policy() -> tuple[int, int, int]:
     cfg = load_reviewer_config()
     per_pr = max(1, int(cfg.get("reviewers_per_pr", 1)))
     req_approvals = max(1, int(cfg.get("required_approvals", 1)))
-    return per_pr, req_approvals
+    raw_initial = cfg.get("initial_reviewers_per_pr")
+    initial_per_pr = per_pr if raw_initial is None else max(1, min(per_pr, int(raw_initial)))
+    return per_pr, req_approvals, initial_per_pr
 
 
 def auto_assign_categories() -> set[str]:
@@ -457,6 +459,7 @@ def upsert_sticky_overview(
     assigned_reviewers: list[str],
     approval_count: int = 0,
     required_approvals: int = 1,
+    staged_review: bool = False,
     capacity_warning: str = "",
     missing_evidence: list[str] | None = None,
     dry_run: bool = False,
@@ -490,7 +493,12 @@ def upsert_sticky_overview(
         label_title = "Reviewer" if len(assigned_reviewers) == 1 else "Reviewers"
         lines.append(f"| **{label_title}** | {', '.join(f'@{u}' for u in assigned_reviewers)} |")
     if required_approvals > 1:
-        lines.append(f"| **Approvals** | `{approval_count} / {required_approvals}` |")
+        staged_hint = (
+            " _(2nd reviewer auto-assigned after 1/2 approval)_"
+            if staged_review and queue_state == "waiting-on-reviewer" and approval_count == 0 and len(assigned_reviewers) < required_approvals
+            else ""
+        )
+        lines.append(f"| **Approvals** | `{approval_count} / {required_approvals}`{staged_hint} |")
     if capacity_warning:
         lines.append(f"| **Routing Notice** | {capacity_warning} |")
 
@@ -648,7 +656,7 @@ def handle_pr(
         remove_cat = []
     extra_labels = [category_label] if category_label else []
 
-    reviewers_per_pr, required_approvals = reviewer_policy()
+    reviewers_per_pr, required_approvals, initial_reviewers_per_pr = reviewer_policy()
     roster = configured_reviewer_logins()
 
     ci_conclusion, ci_run_url = latest_pr_ci(repo, pr)
@@ -733,7 +741,14 @@ def handle_pr(
     is_assignable_scope = (len(touched_tasks) == 1) or (category_label == "task-fix")
     auto_assign_enabled = (category_label is not None) and (category_label in auto_assign_categories())
     engaged_low = {u.lower() for u in requested_reviewers} | {u.lower() for u in decisive_users}
-    needed_slots = max(0, reviewers_per_pr - len(engaged_low))
+    # Staged assignment: start with `initial_reviewers_per_pr` primary reviewer(s) and
+    # expand up to `reviewers_per_pr` once approvals accumulate (or when multiple prior
+    # roster reviewers already reviewed an earlier commit of this PR).
+    target_slots = min(
+        reviewers_per_pr,
+        max(initial_reviewers_per_pr + approval_count, len(stale_reviewers)),
+    )
+    needed_slots = max(0, target_slots - len(engaged_low))
     newly_requested: list[str] = []
     capacity_warning = ""
 
@@ -766,9 +781,9 @@ def handle_pr(
             print(f"PR #{pr_number}: CI green -> requesting review from @{rev}")
             if request_single_reviewer(repo, pr_number, rev, dry_run=dry_run):
                 newly_requested.append(rev)
-        if len(engaged_low) + len(newly_requested) < reviewers_per_pr:
+        if len(engaged_low) + len(newly_requested) < target_slots:
             capacity_warning = (
-                f"Only {len(engaged_low) + len(newly_requested)}/{reviewers_per_pr} eligible reviewers assigned "
+                f"Only {len(engaged_low) + len(newly_requested)}/{target_slots} eligible reviewers assigned "
                 "(check `.github/reviewers.toml` & repo collaborator access)"
             )
             print(f"::warning::PR #{pr_number}: {capacity_warning}")
@@ -792,6 +807,7 @@ def handle_pr(
         assigned_reviewers=display_reviewers,
         approval_count=approval_count,
         required_approvals=required_approvals,
+        staged_review=(initial_reviewers_per_pr < reviewers_per_pr),
         capacity_warning=capacity_warning,
         missing_evidence=missing_evidence,
         dry_run=dry_run,

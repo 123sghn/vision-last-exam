@@ -696,6 +696,103 @@ class QueueWorkflowTests(unittest.TestCase):
         ]
         self.assertEqual(set(req_revs), {"rev1", "rev2"})
 
+    def test_staged_review_assigns_one_primary_then_expands_after_first_approval(self):
+        toml_staged = (
+            'reviewers_per_pr = 2\n'
+            'initial_reviewers_per_pr = 1\n'
+            'required_approvals = 2\n'
+            'auto_assign_categories = ["task-fix", "new-task"]\n'
+            'default = ["rev1", "rev2", "rev3"]\n'
+            'merge_maintainers = ["YihDu"]\n'
+        )
+        # Stage 1: green CI assigns exactly 1 primary reviewer with no capacity warning.
+        m1 = self.execute(event="workflow_run", runs=[ci()], reviewers_toml=toml_staged)
+        _, card1 = self.assert_state(m1, "waiting-on-reviewer", assigned=True)
+        stage1_revs = [
+            r for x in m1
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(len(stage1_revs), 1)
+        self.assertIn("2nd reviewer auto-assigned after 1/2 approval", card1)
+        self.assertNotIn("Routing Notice", card1)
+
+        # Stage 2: after 1/2 approval, review_bridge keeps waiting-on-reviewer and assigns 1 distinct 2nd reviewer.
+        primary = stage1_revs[0]
+        m2 = self.execute(
+            event="review_bridge",
+            queue=["waiting-on-reviewer"],
+            runs=[ci()],
+            reviews=[review("APPROVED", user=primary)],
+            reviewers_toml=toml_staged,
+        )
+        edits2 = [x["args"] for x in m2 if x["args"][:2] == ["pr", "edit"]]
+        self.assertFalse(any("--remove-label" in e and "waiting-on-reviewer" in e for e in edits2))
+        self.assertFalse(any("--add-label" in e and "ready-to-merge" in e for e in edits2))
+        card2 = [x["payload"]["body"] for x in m2 if x.get("payload") and "body" in x["payload"]][0]
+        stage2_revs = [
+            r for x in m2
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(len(stage2_revs), 1)
+        self.assertNotEqual(stage2_revs[0], primary)
+        self.assertIn("`waiting-on-reviewer`", card2)
+        self.assertIn("`1 / 2`", card2)
+        self.assertNotIn("2nd reviewer auto-assigned", card2)
+
+        # Final: after 2/2 approvals, transitions to ready-to-merge and assigns merge maintainer.
+        secondary = stage2_revs[0]
+        m3 = self.execute(
+            event="review_bridge",
+            queue=["waiting-on-reviewer"],
+            runs=[ci()],
+            reviews=[review("APPROVED", user=primary), review("APPROVED", user=secondary)],
+            reviewers_toml=toml_staged,
+        )
+        self.assert_state(m3, "ready-to-merge", assigned=False)
+        edits3 = [x["args"] for x in m3 if x["args"][:2] == ["pr", "edit"]]
+        self.assertTrue(any("--add-assignee" in e and "YihDu" in e for e in edits3))
+
+    def test_staged_review_bounce_rerequests_only_engaged_stage_reviewers(self):
+        toml_staged = (
+            'reviewers_per_pr = 2\n'
+            'initial_reviewers_per_pr = 1\n'
+            'required_approvals = 2\n'
+            'auto_assign_categories = ["task-fix", "new-task"]\n'
+            'default = ["rev1", "rev2", "rev3"]\n'
+        )
+        # Stage 1 bounce: only primary reviewer reviewed OLD_HEAD -> re-request only primary.
+        m1 = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            reviews=[review("CHANGES_REQUESTED", sha=OLD_HEAD, user="rev1")],
+            reviewers_toml=toml_staged,
+        )
+        revs1 = [
+            r for x in m1
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(revs1, ["rev1"])
+
+        # Stage 2 bounce: both rev1 & rev2 already reviewed OLD_HEAD -> re-request both.
+        m2 = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            reviews=[
+                review("APPROVED", sha=OLD_HEAD, user="rev1"),
+                review("CHANGES_REQUESTED", sha=OLD_HEAD, user="rev2"),
+            ],
+            reviewers_toml=toml_staged,
+        )
+        revs2 = [
+            r for x in m2
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(set(revs2), {"rev1", "rev2"})
+
 
 if __name__ == "__main__":
     unittest.main()
