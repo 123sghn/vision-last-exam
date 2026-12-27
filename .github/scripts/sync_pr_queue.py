@@ -345,10 +345,11 @@ def latest_human_review_state(
     head_sha: str,
     required_approvals: int = 1,
     eligible_roster: set[str] | None = None,
-) -> tuple[str | None, int, list[str], list[str]]:
+) -> tuple[str | None, int, list[str], list[str], list[str]]:
     reviews = gh_api(f"repos/{repo}/pulls/{pr_number}/reviews?per_page=100", paginate=True) or []
     roster = eligible_roster if eligible_roster is not None else configured_reviewer_logins()
     latest_by_user: dict[str, tuple[str, str]] = {}
+    stale_roster_by_user: dict[str, str] = {}
     for r in reviews:  # type: ignore[union-attr]
         user = (r.get("user") or {}).get("login") or ""
         utype = (r.get("user") or {}).get("type") or ""
@@ -361,17 +362,24 @@ def latest_human_review_state(
         if low not in roster and assoc not in ELIGIBLE_ASSOCIATIONS:
             continue
         if state in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
-            if state == "DISMISSED" or r.get("commit_id") != head_sha:
+            if state == "DISMISSED":
                 latest_by_user.pop(low, None)
+                stale_roster_by_user.pop(low, None)
+            elif r.get("commit_id") != head_sha:
+                latest_by_user.pop(low, None)
+                if low in roster:
+                    stale_roster_by_user[low] = user
             else:
                 latest_by_user[low] = (user, state)
+                stale_roster_by_user.pop(low, None)
     approvers = [u for u, st in latest_by_user.values() if st == "APPROVED"]
     decisive_users = [u for u, _ in latest_by_user.values()]
+    stale_reviewers = list(stale_roster_by_user.values())
     if any(st == "CHANGES_REQUESTED" for _, st in latest_by_user.values()):
-        return "CHANGES_REQUESTED", len(approvers), approvers, decisive_users
+        return "CHANGES_REQUESTED", len(approvers), approvers, decisive_users, stale_reviewers
     if len(approvers) >= required_approvals:
-        return "APPROVED", len(approvers), approvers, decisive_users
-    return None, len(approvers), approvers, decisive_users
+        return "APPROVED", len(approvers), approvers, decisive_users, stale_reviewers
+    return None, len(approvers), approvers, decisive_users, stale_reviewers
 
 
 def fetch_remote_task_toml(repo: str, head_sha: str, task_id: str) -> dict | None:
@@ -644,7 +652,7 @@ def handle_pr(
     roster = configured_reviewer_logins()
 
     ci_conclusion, ci_run_url = latest_pr_ci(repo, pr)
-    verdict, approval_count, approvers, decisive_users = latest_human_review_state(
+    verdict, approval_count, approvers, decisive_users, stale_reviewers = latest_human_review_state(
         repo,
         pr_number,
         pr_author,
@@ -685,6 +693,7 @@ def handle_pr(
         and bool(missing_evidence)
         and not requested_reviewers
         and verdict is None
+        and not stale_reviewers
     )
     if ci_conclusion is None:
         target = "waiting-on-author" if verdict == "CHANGES_REQUESTED" else None
@@ -735,14 +744,22 @@ def handle_pr(
         and auto_assign_enabled
         and needed_slots > 0
     ):
-        candidates = pick_reviewers(
+        # Prefer re-requesting roster reviewers who already reviewed an earlier commit
+        # so an author push after CHANGES_REQUESTED never spawns a third reviewer.
+        prior_candidates = [
+            u
+            for u in stale_reviewers
+            if u.lower() not in engaged_low and u.lower() != pr_author.lower()
+        ]
+        fresh_candidates = pick_reviewers(
             touched_tasks[0],
             pr_author=pr_author,
             pr_number=pr_number,
             count=None,
-            exclude=engaged_low,
+            exclude=engaged_low | {u.lower() for u in prior_candidates},
             category=category_label,
         )
+        candidates = prior_candidates + fresh_candidates
         for rev in candidates:
             if len(newly_requested) >= needed_slots:
                 break

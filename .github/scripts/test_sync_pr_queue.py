@@ -600,6 +600,102 @@ class QueueWorkflowTests(unittest.TestCase):
         ]
         self.assertEqual(set(rev_fix), {"bijiaxihh", "rev1"})
 
+    def test_stale_changes_requested_rerequests_original_reviewer_instead_of_adding_third(self):
+        toml_pool = (
+            'reviewers_per_pr = 2\n'
+            'required_approvals = 2\n'
+            'auto_assign_categories = ["task-fix", "new-task"]\n'
+            'default = ["rev1", "rev2", "rev3", "rev4"]\n'
+        )
+        m = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            requested_reviewers=("rev2",),
+            reviews=[review("CHANGES_REQUESTED", sha=OLD_HEAD, user="rev1")],
+            reviewers_toml=toml_pool,
+        )
+        req_revs = [
+            r for x in m
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(req_revs, ["rev1"])
+
+    def test_stale_non_roster_admin_review_does_not_consume_reviewer_slot(self):
+        toml_pool = (
+            'reviewers_per_pr = 2\n'
+            'required_approvals = 2\n'
+            'auto_assign_categories = ["task-fix", "new-task"]\n'
+            'default = ["rev1", "rev2"]\n'
+            'merge_maintainers = ["YihDu"]\n'
+        )
+        m = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            reviews=[review("CHANGES_REQUESTED", sha=OLD_HEAD, user="YihDu", association="OWNER")],
+            reviewers_toml=toml_pool,
+        )
+        req_revs = [
+            r for x in m
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(set(req_revs), {"rev1", "rev2"})
+        self.assertNotIn("YihDu", req_revs)
+
+    def test_dismissed_stale_review_is_not_prioritized(self):
+        # Put rev1 only in task-fix/default (not new-task) so rev1 would ONLY be requested
+        # if stale_reviewers failed to clear on DISMISSED.
+        toml_pool = (
+            'reviewers_per_pr = 2\n'
+            'required_approvals = 2\n'
+            'auto_assign_categories = ["task-fix", "new-task"]\n'
+            'default = ["rev1", "rev2", "rev3"]\n'
+            '[categories]\n'
+            'new-task = ["rev2", "rev3"]\n'
+        )
+        m = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            requested_reviewers=("rev2",),
+            reviews=[
+                review("CHANGES_REQUESTED", sha=OLD_HEAD, user="rev1"),
+                review("DISMISSED", sha=OLD_HEAD, user="rev1"),
+            ],
+            reviewers_toml=toml_pool,
+        )
+        req_revs = [
+            r for x in m
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(req_revs, ["rev3"])
+
+    def test_in_flight_pr_with_two_stale_reviews_is_not_evidence_blocked(self):
+        toml_pool = (
+            'reviewers_per_pr = 2\n'
+            'required_approvals = 2\n'
+            'auto_assign_categories = ["task-fix", "new-task"]\n'
+            'default = ["rev1", "rev2", "rev3"]\n'
+        )
+        m = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            pr_body="Short legacy PR body.",
+            reviews=[
+                review("CHANGES_REQUESTED", sha=OLD_HEAD, user="rev1"),
+                review("APPROVED", sha=OLD_HEAD, user="rev2"),
+            ],
+            reviewers_toml=toml_pool,
+        )
+        self.assert_state(m, "waiting-on-reviewer", assigned=True)
+        req_revs = [
+            r for x in m
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(set(req_revs), {"rev1", "rev2"})
+
 
 if __name__ == "__main__":
     unittest.main()
