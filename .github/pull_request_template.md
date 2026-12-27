@@ -7,9 +7,9 @@
 - **Domain / Capability & Novelty (New Tasks):** ``
 - **HF Asset PR (only if media > 30 MiB via `scripts/stage_large_assets.py`):** `N/A`
 
-### Solvability Reason & Frontier Failure (New Tasks — skip for Fix / Infra PRs)
+### Solvability Reason & Frontier Failure (New Tasks — required before reviewer assignment; skip for Fix / Infra PRs)
 
-<!-- 3–4 sentences: (1) decisive frames/regions/bands, (2) extraction & derivation chain, (3) uniqueness & why tolerance exceeds observation error. -->
+<!-- 3–4 sentences: (1) decisive frames/regions/bands, (2) extraction & derivation chain, (3) uniqueness & why tolerance exceeds observation error. Editing this PR description automatically re-runs queue routing without re-running CI. -->
 - **Solvability Reason:**
 <!-- Airgapped failure log/summary on >= 1 flagship model (Claude Opus 5.6 xhigh or GPT-6.3 Astra xhigh) confirming visual/reasoning bottleneck rather than prompt ambiguity. -->
 - **Frontier Model Failure:**

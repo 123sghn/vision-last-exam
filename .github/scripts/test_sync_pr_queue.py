@@ -66,6 +66,8 @@ if args[0] == "api":
             pr = fixture["pr"]
         if marker.exists() and fixture.get("updated_labels") is not None:
             pr = dict(pr, labels=[{"name": name} for name in fixture["updated_labels"]])
+        if marker.exists() and fixture.get("updated_body") is not None:
+            pr = dict(pr, body=fixture["updated_body"])
         marker.touch()
         print(json.dumps(pr))
     elif endpoint.endswith("/pulls/42/files?per_page=100"):
@@ -114,12 +116,19 @@ def review(state="APPROVED", sha=HEAD, user="human", association="COLLABORATOR")
     }
 
 
+DEFAULT_NEW_TASK_BODY = (
+    "- **Solvability Reason:** Frames at 12.4s-14.8s expose the reference mark and uniquely determine the ratio within 2%.\n"
+    "- **Frontier Model Failure:** Claude Opus 5.6 xhigh airgapped run scored reward=0 (misread phase inversion).\n"
+)
+
+
 class QueueWorkflowTests(unittest.TestCase):
     def execute(self, *, event="workflow_dispatch", wf_event="pull_request",
                 sha=HEAD, runs=(), reviews=(), comments=(), queue=(), initial_labels=("new-task",),
                 requested_reviewers=(), assignees=(), reject_reviewers=(), silent_drop_reviewers=(),
                 reviewers_toml='default = ["reviewer"]\n', registry_obj=None,
-                advanced_head=None, updated_labels=None, review_state="approved", pr_action="synchronize",
+                advanced_head=None, updated_labels=None, pr_body=DEFAULT_NEW_TASK_BODY, updated_body=None,
+                review_state="approved", pr_action="synchronize",
                 associated=(42,), ambiguous=False, other_fork=False, draft=False,
                 use_isolated_meta_dir=False, wf_path=".github/workflows/ci.yml"):
         workflow = (ROOT / ".github/workflows/pr-queue.yml").read_text()
@@ -144,6 +153,7 @@ class QueueWorkflowTests(unittest.TestCase):
                 "labels": LABELS,
                 "pr": {
                     "number": 42, "state": "open", "draft": draft, "user": {"login": "author"},
+                    "body": pr_body,
                     "head": {"sha": HEAD, "repo": {"full_name": "fork/vle"}, "ref": "task"},
                     "labels": [{"name": name} for name in (*initial_labels, *queue)],
                     "requested_reviewers": [{"login": u} for u in requested_reviewers],
@@ -152,7 +162,7 @@ class QueueWorkflowTests(unittest.TestCase):
                 "runs": list(runs), "reviews": list(reviews), "comments": list(comments),
                 "reject_reviewers": list(reject_reviewers),
                 "silent_drop_reviewers": list(silent_drop_reviewers),
-                "advanced_head": advanced_head, "updated_labels": updated_labels,
+                "advanced_head": advanced_head, "updated_labels": updated_labels, "updated_body": updated_body,
             }
             if ambiguous or other_fork:
                 extra = dict(fixture["pr"], number=43)
@@ -494,6 +504,51 @@ class QueueWorkflowTests(unittest.TestCase):
         card = [x["payload"]["body"] for x in m if x.get("payload") and "body" in x["payload"]][0]
         self.assertIn("`v0.2-borderline`", card)
         self.assertIn("`2 / 2`", card)
+
+    def test_new_task_missing_pr_evidence_holds_without_assigning_reviewers(self):
+        m = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            pr_body="## Summary\n<!-- Solvability Reason placeholder -->\n- **Solvability Reason:**\n- **Frontier Model Failure:**\n",
+            reviewers_toml='auto_assign_categories = ["task-fix", "new-task"]\ndefault = ["rev1", "rev2"]\n',
+        )
+        _, card = self.assert_state(m, "waiting-on-author", assigned=False)
+        self.assertIn("❌ Missing PR evidence", card)
+        self.assertIn("Solvability Reason", card)
+        self.assertIn("Frontier Model Failure", card)
+
+    def test_new_task_edited_pr_body_unblocks_and_assigns_reviewers(self):
+        m = self.execute(
+            event="pr_bridge",
+            pr_action="edited",
+            runs=[ci()],
+            pr_body=DEFAULT_NEW_TASK_BODY,
+            queue=["waiting-on-author"],
+            reviewers_toml='auto_assign_categories = ["task-fix", "new-task"]\ndefault = ["rev1", "rev2"]\n',
+        )
+        _, card = self.assert_state(m, "waiting-on-reviewer", assigned=True)
+        self.assertIn("✅ PR evidence present", card)
+
+    def test_task_fix_does_not_require_new_task_pr_evidence(self):
+        m = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            initial_labels=("task-fix",),
+            pr_body="Fixes float rounding boundary in evaluate.py.",
+            registry_obj={"releases": {"v0.1": {"tasks": {TASK: {"git_tree": "1234567"}}}}},
+            reviewers_toml='auto_assign_categories = ["task-fix", "new-task"]\ndefault = ["rev1", "rev2"]\n',
+        )
+        self.assert_state(m, "waiting-on-reviewer", assigned=True)
+
+    def test_already_assigned_new_task_is_not_stripped_by_body_check(self):
+        m = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            pr_body="Short legacy PR description.",
+            requested_reviewers=("rev1", "rev2"),
+            reviewers_toml='auto_assign_categories = ["task-fix", "new-task"]\ndefault = ["rev1", "rev2"]\n',
+        )
+        self.assert_state(m, "waiting-on-reviewer", assigned=False)
 
 
 if __name__ == "__main__":

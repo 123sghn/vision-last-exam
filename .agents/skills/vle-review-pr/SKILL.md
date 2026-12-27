@@ -38,6 +38,8 @@ Check:
 gh pr checkout <PR_NUMBER>
 git sparse-checkout add "/tasks/<task-id>/environment/assets/**" 2>/dev/null || true
 python3 scripts/validate_tasks.py "tasks/<task-id>"
+# Zero-API pre-screen (prompt leak, label periodicity, motion score & 3x3 keyframe contact sheet):
+python3 scripts/prescreen_media.py "tasks/<task-id>"
 # For batched multi-task `task-fix` PRs, run the full diff gate instead:
 python3 scripts/validate_tasks.py --pr-base origin/main
 ```
@@ -80,7 +82,13 @@ Read `task.toml`, `instruction.md`, `environment/Dockerfile`, `solution/solve.sh
    - Verify GT provenance (`source_platform`, `source_id`, `source_license`, `face_policy`) originates from objective measurements/records, not subjective estimates or LLM pseudo-labels.
 4. **Anti-Cheat & Low Random Baseline (§4):**
    - Confirm media/filename/EXIF sanitization, truly shuffled multi-item label order (blind text-only baseline = `0`), and discrete random-guess pass probability `< 5%`.
-5. **Mandatory Human-Eye Handoff:** List the specific frames, clips, physical cues, and difficulty checks the human reviewer must inspect directly in the media before approving.
+5. **Anti-Slop Red-Flag Fast-Reject Checklist** *(keep calibrated with "Issue Severity & Review Calibration" above—flag only concrete, verifiable defects)*:
+   - **Synthetic / pseudo-video media:** matplotlib/PIL/rendered canvases or static images wrapped in MP4 disguised as real-world capture (check the 3×3 contact sheet from `scripts/prescreen_media.py`).
+   - **Hand-wavy `Solvability Reason`:** buzzword-heavy claims lacking concrete timestamps/frames, observable physical cues, derivation chain, or justification of tolerance.
+   - **Missing or unverifiable §2.2 failure evidence:** vague claims ("flagship VLM failed") with no named qualifying model, no concrete wrong prediction, or failure caused by prompt ambiguity/timeout.
+   - **Prompt/order shortcut or trivial guessing:** literal GT labels copied into `instruction.md` examples, periodic label patterns, or `>= 5%` random-guess pass chance.
+   - **Near-duplicate template farming:** swapping media on an already-covered visual bottleneck without a qualitative change in perception/reasoning mechanism.
+6. **Mandatory Human-Eye Handoff:** List the specific frames, clips, physical cues, and difficulty checks the human reviewer must inspect directly in the media (starting from the 3×3 contact sheet) before approving.
 
 ## Step 5: Containerized Harbor Oracle & Nop Check
 
