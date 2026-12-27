@@ -550,6 +550,40 @@ class QueueWorkflowTests(unittest.TestCase):
         )
         self.assert_state(m, "waiting-on-reviewer", assigned=False)
 
+    def test_category_reviewer_pool_excludes_member_from_new_task_only(self):
+        toml_cat = (
+            'reviewers_per_pr = 2\n'
+            'auto_assign_categories = ["task-fix", "new-task"]\n'
+            'default = ["bijiaxihh", "rev1", "rev2"]\n'
+            '[categories]\n'
+            'task-fix = ["bijiaxihh", "rev1"]\n'
+            'new-task = ["rev1", "rev2"]\n'
+        )
+        m_new = self.execute(event="workflow_run", runs=[ci()], reviewers_toml=toml_cat)
+        rev_new = [
+            r for x in m_new
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(set(rev_new), {"rev1", "rev2"})
+        self.assertNotIn("bijiaxihh", rev_new)
+
+        reg = {"releases": {"v0.1": {"tasks": {TASK: {"git_tree": "1234567"}}}}}
+        m_fix = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            initial_labels=("task-fix",),
+            pr_body="Fixes evaluate.py boundary.",
+            registry_obj=reg,
+            reviewers_toml=toml_cat,
+        )
+        rev_fix = [
+            r for x in m_fix
+            if x["args"][0] == "api" and x["args"][1].endswith("/requested_reviewers")
+            for r in ((x["payload"] or {}).get("reviewers") or [])
+        ]
+        self.assertEqual(set(rev_fix), {"bijiaxihh", "rev1"})
+
 
 if __name__ == "__main__":
     unittest.main()

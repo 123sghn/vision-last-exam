@@ -100,6 +100,10 @@ def configured_reviewer_logins() -> set[str]:
     for u in cfg.get("default") or []:
         if str(u).strip():
             handles.add(str(u).strip().lower())
+    for pool in (cfg.get("categories") or {}).values():
+        for u in pool or []:
+            if str(u).strip():
+                handles.add(str(u).strip().lower())
     for pool in (cfg.get("domains") or {}).values():
         for u in pool or []:
             if str(u).strip():
@@ -210,6 +214,7 @@ def pick_reviewers(
     pr_number: int,
     count: int | None = 1,
     exclude: set[str] | None = None,
+    category: str | None = None,
 ) -> list[str]:
     if count is not None and count <= 0:
         return []
@@ -217,7 +222,9 @@ def pick_reviewers(
     if not cfg:
         return []
     prefix = task_id.split("-")[0]
-    raw_pool: list[str] = list(cfg.get("domains", {}).get(prefix) or []) + list(cfg.get("default") or [])
+    cat_pool = list((cfg.get("categories") or {}).get(category or "") or [])
+    base_pool = cat_pool if cat_pool else list(cfg.get("default") or [])
+    raw_pool: list[str] = list(cfg.get("domains", {}).get(prefix) or []) + base_pool
     excluded = {pr_author.lower()} | {u.lower() for u in (exclude or set())}
     candidates: list[str] = []
     seen: set[str] = set()
@@ -734,6 +741,7 @@ def handle_pr(
             pr_number=pr_number,
             count=None,
             exclude=engaged_low,
+            category=category_label,
         )
         for rev in candidates:
             if len(newly_requested) >= needed_slots:

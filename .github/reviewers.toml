@@ -12,8 +12,13 @@ required_approvals = 2
 # Add "new-task" here when ready to open the v0.2 new-task review queue.
 auto_assign_categories = ["task-fix", "new-task"]
 
-# Shared reviewer pool (hashed evenly across all domains; edit this single line to add/remove reviewers)
+# Shared reviewer pool (fallback when a category pool is not explicitly overridden)
 default = ["bijiaxihh", "joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
+
+# Per-category reviewer pools (`bijiaxihh` focuses on task-fix & design-todo, excluded from new-task auto-assignment)
+[categories]
+task-fix = ["bijiaxihh", "joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
+new-task = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
 
 # Maintainers auto-assigned as PR Assignee (triggers GitHub email notification) once a PR reaches `ready-to-merge`
 merge_maintainers = ["YihDu"]
