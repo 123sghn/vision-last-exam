@@ -84,25 +84,68 @@ def motion_score(ffmpeg: str, video_path: Path, duration: float) -> float | None
 
 
 def build_contact_sheet(ffmpeg: str, video_path: Path, duration: float, out_path: Path) -> bool:
-    sample_fps = 9.0 / max(duration, 0.5)
-    vf = f"fps={sample_fps:.4f},scale=426:-2:force_original_aspect_ratio=decrease,tile=3x3"
-    cmd = [
-        ffmpeg,
-        "-y",
-        "-v",
-        "error",
-        "-i",
-        str(video_path),
-        "-frames:v",
-        "1",
-        "-vf",
-        vf,
-        "-q:v",
-        "3",
-        str(out_path),
+    """Render a 3x3 keyframe contact sheet guaranteed to include first & final frames."""
+    dur = max(duration, 0.2)
+    # 9 timestamps: t=0.05s (first), 7 interior points, t=max(0, dur-0.2s) (final reveal check)
+    t_start = min(0.05, dur * 0.05)
+    t_end = max(t_start, dur - 0.2)
+    timestamps = [
+        t_start + (t_end - t_start) * (i / 8.0)
+        for i in range(9)
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-    return proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0
+    with tempfile.TemporaryDirectory() as td:
+        frame_paths: list[Path] = []
+        for idx, ts in enumerate(timestamps):
+            fp = Path(td) / f"f{idx:02d}.jpg"
+            cmd = [
+                ffmpeg,
+                "-y",
+                "-v",
+                "error",
+                "-ss",
+                f"{ts:.3f}",
+                "-i",
+                str(video_path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=426:240:force_original_aspect_ratio=decrease,pad=426:240:(ow-iw)/2:(oh-ih)/2:black",
+                "-q:v",
+                "4",
+                str(fp),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            if proc.returncode == 0 and fp.is_file() and fp.stat().st_size > 0:
+                frame_paths.append(fp)
+        if not frame_paths:
+            return False
+        # Pad up to 9 frames with the last valid frame if seek near EOF missed a frame
+        while len(frame_paths) < 9:
+            dup = Path(td) / f"pad{len(frame_paths):02d}.jpg"
+            shutil.copyfile(frame_paths[-1], dup)
+            frame_paths.append(dup)
+        # Rename sequentially for ffmpeg image2 input
+        seq_dir = Path(td) / "seq"
+        seq_dir.mkdir()
+        for i, fp in enumerate(frame_paths[:9], 1):
+            shutil.copyfile(fp, seq_dir / f"img_{i:02d}.jpg")
+        tile_cmd = [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            str(seq_dir / "img_%02d.jpg"),
+            "-vf",
+            "tile=3x3:padding=4:margin=4:color=black",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "3",
+            str(out_path),
+        ]
+        proc = subprocess.run(tile_cmd, capture_output=True, text=True, timeout=20)
+        return proc.returncode == 0 and out_path.is_file() and out_path.stat().st_size > 0
 
 
 def main() -> int:

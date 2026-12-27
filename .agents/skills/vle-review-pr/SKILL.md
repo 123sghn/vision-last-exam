@@ -10,7 +10,7 @@ description: >-
 
 Follow these steps when reviewing Pull Request `#<PR_NUMBER>` in `vision-last-exam`. Do **not** merge, approve, or post GitHub comments unless explicitly instructed by the maintainer after reading your report.
 
-> **Scope & human-in-the-loop rule:** This skill supports two review modes—**`task-fix`** (engineering & frozen-baseline integrity) and **`new-task`** (engineering + structured 4-dimension pre-screen against [docs/TASK_DESIGN.md](../../../docs/TASK_DESIGN.md)). For **`new-task`** PRs or any PR touching grading semantics, media, or ground truth, the agent only pre-screens: **final verification of raw media, physical solvability, and genuine difficulty always requires human-eye inspection** by the reviewer.
+> **Scope & human-in-the-loop rule:** This skill supports two review modes—**`task-fix`** (engineering & frozen-baseline integrity) and **`new-task`** (engineering + structured 4-dimension pre-screen against [docs/TASK_DESIGN.md](../../../docs/TASK_DESIGN.md) and the shared pre-screen rubric [references/prescreen_rubric.md](references/prescreen_rubric.md)). If the PR sticky card already includes an automated API pre-screen report (from `scripts/ai_prescreen_pr.py`), inspect its findings first instead of repeating mechanical checks, and focus your effort on **Part B advisory risks and direct human-eye inspection of raw media, physical solvability, and genuine difficulty**.
 
 ### Issue Severity & Review Calibration
 
@@ -38,8 +38,10 @@ Check:
 gh pr checkout <PR_NUMBER>
 git sparse-checkout add "/tasks/<task-id>/environment/assets/**" 2>/dev/null || true
 python3 scripts/validate_tasks.py "tasks/<task-id>"
-# Zero-API pre-screen (prompt leak, label periodicity, motion score & 3x3 keyframe contact sheet):
+# Zero-API pre-screen (prompt leak, label periodicity, motion score & first+last-frame 3x3 contact sheet):
 python3 scripts/prescreen_media.py "tasks/<task-id>"
+# Optional GPT API 5-pillar pre-screen (requires OPENAI_API_KEY; follows references/prescreen_rubric.md):
+# python3 scripts/ai_prescreen_pr.py --pr <PR_NUMBER> --mode shadow
 # For batched multi-task `task-fix` PRs, run the full diff gate instead:
 python3 scripts/validate_tasks.py --pr-base origin/main
 ```
