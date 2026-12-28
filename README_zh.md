@@ -327,7 +327,7 @@ harbor run -p tasks/ --agent oracle -n 4
 
 ### 参与方式与规范文档
 
-- **提交新任务（`[Task]`）：** 默认提向 `main` 并遵循 `1 PR = 1 Task`，满足 4 大题目设计标准（定位与原创性、超人难度与主流前沿模型自测、闭合 `Solvability Reason`、防作弊与严谨判分）；通过 `2 / 2` 审题的 `Strong Accept` 题目自动切基线并合入活跃的 `v0.2` 预发布分支，`Borderline` 候选保留至 1 月 10 日截稿横向择优。
+- **提交新任务（`[Task]`）：** 默认提向 `main` 并遵循 `1 PR = 1 Task`，满足 4 大题目设计标准（定位与原创性、超人难度与主流前沿模型自测、闭合 `Solvability Reason`、防作弊与严谨判分）；通过 `2 / 2` 审题的新题（含 `Strong Accept` 与保留 `v0.2-borderline` 标签的候选池题目）均自动切基线并先合入活跃的 `v0.2` 预发布分支，统一参与全量前沿模型评测后，按实测表现与领域平衡择优进入 `v0.2.0` 正式版（`main`）（详见 [docs/CONTRIBUTING_zh.md §4](docs/CONTRIBUTING_zh.md)）。
 - **修复现有任务（`[Fix]`）：** 不改冻结 `v0.1` 素材与真值的同类机械修复打包为单个 PR（`main` 保持 `v0.1.1` 冻结，满 2 票后自动切基线并合入 `v0.2`）；涉及可解性、标定或重做的建议请通过 [Issue](https://github.com/vision-last-exam/vision-last-exam/issues/new/choose) 归入 `v0.2`。
 - **详细文档：** [提交流程、工程规范与完整署名细则](docs/CONTRIBUTING_zh.md)（[English](docs/CONTRIBUTING.md)） · [题目设计与验收标准](docs/TASK_DESIGN_zh.md)（[English](docs/TASK_DESIGN.md)） · [编程 Agent 规范](AGENTS.md)
 
@@ -337,7 +337,7 @@ harbor run -p tasks/ --agent oracle -n 4
 | :--- | :--- |
 | **Project Leads** | [Tongxu Luo](https://github.com/tongxuluo)、[Jiaxi Bi](https://github.com/bijiaxihh)、[Rongsheng Wang](https://github.com/WangRongsheng)、[Ke Ji](https://github.com/1KE-JI)、[Fan Bu](https://github.com/ciwei6107563)、[Yihang Du](https://github.com/YihDu) |
 | **Core Contributors** *(按字母序)* | Zhe Cao, Yuxin Chen, Jingyuan Hu, Zilong Huang, Tianjie Ju, Ziran Li, Aiden Lin, Siqi Rao, Jiaming Wang, Minghao Wu, Longtai Xie, Fei Xiong, Chenming Xu, Ziang Ye, Ruijie Zhang, Zijing Zhang, Guo Zhu, Qiming Zhu, Wenting Zou |
-| **Open-Source Contributors** *(自动更新)* | <!-- OPEN_SOURCE_CONTRIBUTORS:START -->[@2018cx](https://github.com/2018cx)、[@Alita-xky](https://github.com/Alita-xky)、[@chenxz1111](https://github.com/chenxz1111)、[@DjangoJungle](https://github.com/DjangoJungle)、[@Gdw040199](https://github.com/Gdw040199)、[@Jerry391](https://github.com/Jerry391)、[@jweihe](https://github.com/jweihe)、[@TinyTigerPan](https://github.com/TinyTigerPan)、[@yhzhu99](https://github.com/yhzhu99)、[@YinBo0927](https://github.com/YinBo0927)、[@yisuanwang](https://github.com/yisuanwang)<!-- OPEN_SOURCE_CONTRIBUTORS:END --> |
+| **Open-Source Contributors** *(自动更新)* | <!-- OPEN_SOURCE_CONTRIBUTORS:START -->[@2018cx](https://github.com/2018cx)、[@Alita-xky](https://github.com/Alita-xky)、[@Bobyue0118](https://github.com/Bobyue0118)、[@cdb342](https://github.com/cdb342)、[@chenxz1111](https://github.com/chenxz1111)、[@DjangoJungle](https://github.com/DjangoJungle)、[@Gdw040199](https://github.com/Gdw040199)、[@Hoyant-Su](https://github.com/Hoyant-Su)、[@Jerry391](https://github.com/Jerry391)、[@junhua-l](https://github.com/junhua-l)、[@jweihe](https://github.com/jweihe)、[@TinyTigerPan](https://github.com/TinyTigerPan)、[@VoyageWang](https://github.com/VoyageWang)、[@yhzhu99](https://github.com/yhzhu99)、[@YinBo0927](https://github.com/YinBo0927)、[@yisuanwang](https://github.com/yisuanwang)<!-- OPEN_SOURCE_CONTRIBUTORS:END --> |
 | **Corresponding Authors** | Xierui Song, David Tang, Benyou Wang |
 
 ## 社区

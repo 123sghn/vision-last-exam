@@ -468,26 +468,28 @@ class QueueWorkflowTests(unittest.TestCase):
         self.assertIn("| **Merge Target** | `v0.2`", card_fix)
 
 
-    def test_hold_borderline_added_before_write_prevents_merge_routing(self):
+    def test_v02_borderline_2_of_2_enters_ready_to_merge_keeping_label(self):
         m = self.execute(
             runs=[ci()], reviews=[review()],
-            updated_labels=("new-task", "v0.2-borderline", "ready-to-merge"),
+            updated_labels=("new-task", "v0.2-borderline"),
             reviewers_toml='default = ["human"]\nmerge_maintainers = ["owner"]\n',
         )
         edits = [x["args"] for x in m if x["args"][:2] == ["pr", "edit"]]
-        self.assertFalse(any("--add-assignee" in e for e in edits))
-        self.assertTrue(any("--remove-label" in e and "ready-to-merge" in e for e in edits))
         card = next(x["payload"]["body"] for x in m if (x["payload"] or {}).get("body"))
-        self.assertIn("| **Queue State** | `v0.2-borderline` |", card)
+        self.assertTrue(any("--add-label" in e and "ready-to-merge" in e for e in edits))
+        self.assertTrue(any("--add-assignee" in e and "owner" in e for e in edits))
+        self.assertFalse(any("--remove-label" in e and "v0.2-borderline" in e for e in edits))
+        self.assertIn("| **Queue State** | `ready-to-merge (v0.2-borderline)` |", card)
 
-    def test_hold_borderline_removed_before_write_resumes_merge_routing(self):
+    def test_v02_borderline_removed_before_write_shows_standard_ready_state(self):
         m = self.execute(
             runs=[ci()], reviews=[review()], initial_labels=("new-task", "v0.2-borderline"),
             updated_labels=("new-task",),
             reviewers_toml='default = ["human"]\nmerge_maintainers = ["owner"]\n',
         )
-        edits, _ = self.assert_state(m, "ready-to-merge")
+        edits, card = self.assert_state(m, "ready-to-merge")
         self.assertTrue(any("--add-assignee" in e and "owner" in e for e in edits))
+        self.assertIn("| **Queue State** | `ready-to-merge` |", card)
 
     def test_hold_design_added_before_write_clears_queue_without_routing(self):
         m = self.execute(
@@ -504,7 +506,7 @@ class QueueWorkflowTests(unittest.TestCase):
         m = self.execute(reviews=[review()], initial_labels=("new-task", "v0.2-borderline"))
         self.assert_state(m, None)
 
-    def test_v02_borderline_2_of_2_does_not_enter_ready_to_merge(self):
+    def test_v02_borderline_2_of_2_routes_to_v02_and_ready_to_merge(self):
         toml_m = 'reviewers_per_pr = 2\nrequired_approvals = 2\nauto_assign_categories = ["task-fix", "new-task"]\ndefault = ["rev1", "rev2"]\nmerge_maintainers = ["YihDu"]\n'
         m = self.execute(
             event="review_bridge",
@@ -515,11 +517,13 @@ class QueueWorkflowTests(unittest.TestCase):
             reviews=[review("APPROVED", user="rev1"), review("APPROVED", user="rev2")],
         )
         edits = [x["args"] for x in m if x["args"][:2] == ["pr", "edit"]]
+        card = next(x["payload"]["body"] for x in m if (x["payload"] or {}).get("body"))
         self.assertTrue(any("--remove-label" in e and "waiting-on-reviewer" in e for e in edits))
-        self.assertFalse(any("--add-label" in e and "ready-to-merge" in e for e in edits))
-        self.assertFalse(any("--add-assignee" in e and "YihDu" in e for e in edits))
-        card = [x["payload"]["body"] for x in m if x.get("payload") and "body" in x["payload"]][0]
-        self.assertIn("`v0.2-borderline`", card)
+        self.assertTrue(any("--add-label" in e and "ready-to-merge" in e for e in edits))
+        self.assertTrue(any("--add-assignee" in e and "YihDu" in e for e in edits))
+        self.assertFalse(any("--remove-label" in e and "v0.2-borderline" in e for e in edits))
+        self.assertIn("| **Queue State** | `ready-to-merge (v0.2-borderline)` |", card)
+        self.assertIn("| **Merge Target** | `v0.2`", card)
         self.assertIn("`2 / 2`", card)
 
     def test_new_task_missing_pr_evidence_holds_without_assigning_reviewers(self):

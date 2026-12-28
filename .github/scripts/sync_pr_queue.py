@@ -898,8 +898,9 @@ def handle_pr(
         if event_kind == "review_requested" and verdict != "APPROVED":
             target = "waiting-on-reviewer"
         elif verdict == "APPROVED":
-            # Keep qualified borderline new-task PRs out of ready-to-merge for comparative v0.2 curation.
-            target = None if borderline else "ready-to-merge"
+            # Both Strong Accept and v0.2-borderline 2/2 PRs merge into v0.2 staging
+            # (preserving the v0.2-borderline label as the curation pool tag).
+            target = "ready-to-merge"
         elif verdict == "CHANGES_REQUESTED":
             target = "waiting-on-author"
         elif evidence_blocked or ai_bounce_blocked:
@@ -1001,7 +1002,7 @@ def handle_pr(
         category_label=category_label,
         ci_conclusion=ci_conclusion,
         ci_run_url=ci_run_url,
-        queue_state=target or ("v0.2-borderline" if borderline else "pending-ci"),
+        queue_state="ready-to-merge (v0.2-borderline)" if borderline else (target or "pending-ci"),
         assigned_reviewers=display_reviewers,
         approval_count=approval_count,
         required_approvals=required_approvals,
