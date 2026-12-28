@@ -1,14 +1,10 @@
 name: sync-contributors
 
 on:
-  push:
-    branches:
-      - main
-      - v0.2
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: sync-contributors
@@ -16,15 +12,13 @@ concurrency:
 
 jobs:
   sync:
-    name: Sync README Open-Source Contributors
+    name: Check README Open-Source Contributors
     runs-on: ubuntu-latest
-    if: github.actor != 'github-actions[bot]'
     steps:
       - name: Checkout main (sparse, READMEs + script only)
         uses: actions/checkout@v4
         with:
           ref: main
-          token: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
           fetch-depth: 1
           filter: blob:none
           sparse-checkout: |
@@ -38,37 +32,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Update Open-Source Contributors in README.md and README_zh.md
+      - name: Check Open-Source Contributors diff (read-only)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/scripts/sync_contributors.py
-
-      - name: Commit & sync if changed
-        env:
-          HAS_SYNC_PAT: ${{ secrets.SYNC_PAT != '' }}
         run: |
+          python3 .github/scripts/sync_contributors.py
           if git diff --quiet -- README.md README_zh.md; then
             echo "No contributor changes."
+            echo "### Open-Source Contributors" >> "$GITHUB_STEP_SUMMARY"
+            echo "Up to date — no changes needed." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md README_zh.md
-          git commit -m "chore(readme): sync Open-Source Contributors [skip ci]"
-          if [ "$HAS_SYNC_PAT" = "true" ]; then
-            git pull --rebase origin main
-            git push origin main
-            exit 0
-          fi
-          # main is branch-protected and org policy blocks GITHUB_TOKEN from creating PRs;
-          # stage the updated READMEs on chore/sync-contributors instead of failing main CI with GH006.
-          BRANCH="chore/sync-contributors"
-          git push --force origin "HEAD:refs/heads/$BRANCH"
-          COMPARE_URL="https://github.com/${{ github.repository }}/compare/main...${BRANCH}?expand=1"
-          echo "::notice::New Open-Source Contributors staged on branch '${BRANCH}'. Open PR: ${COMPARE_URL}"
-          {
-            echo "### Open-Source Contributors Update Staged"
-            echo ""
-            echo "Because \`main\` is branch-protected, the updated \`README.md\` and \`README_zh.md\` were pushed to \`${BRANCH}\`."
-            echo "- [Create PR to \`main\`](${COMPARE_URL})"
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "### Open-Source Contributors Diff" >> "$GITHUB_STEP_SUMMARY"
+          echo "Run \`python3 .github/scripts/sync_contributors.py\` locally on \`main\` to apply:" >> "$GITHUB_STEP_SUMMARY"
+          echo '```diff' >> "$GITHUB_STEP_SUMMARY"
+          git diff -- README.md README_zh.md | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
