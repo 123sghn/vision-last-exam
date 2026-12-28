@@ -444,11 +444,18 @@ class ValidateTasksTests(unittest.TestCase):
             self.assertEqual(pts["alice"], 0.75)
             self.assertEqual(pts["bob"], 0.75)
 
-    def test_new_task_rejects_synthetic_source_and_prompt_gt_leak(self) -> None:
+    def test_new_task_rejects_placeholder_source_and_prompt_gt_leak(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             t = populate_valid_task(Path(td))
             cfg = t / "task.toml"
-            cfg.write_text(cfg.read_text(encoding="utf-8").replace('source_platform = "zenodo"', 'source_platform = "synthetic"'), encoding="utf-8")
+            orig_toml = cfg.read_text(encoding="utf-8")
+            # Controlled simulation provenance is allowed in CI (evaluated by AI/human review)
+            cfg.write_text(orig_toml.replace('source_platform = "zenodo"', 'source_platform = "simulated"'), encoding="utf-8")
+            errs_sim, _ = vt.validate_task(t, frozen_tasks={}, source_idx={}, bigram_idx={}, check_media=False)
+            self.assertFalse(any("cannot be a placeholder" in e for e in errs_sim), errs_sim)
+
+            # Empty/placeholder source tokens remain rejected in CI
+            cfg.write_text(orig_toml.replace('source_platform = "zenodo"', 'source_platform = "placeholder"'), encoding="utf-8")
             ans = {"tags": {"v1": "jade", "v2": "pink", "v3": "jade", "v4": "pink"}}
             (t / "solution" / "solve.sh").write_text(
                 "#!/usr/bin/env bash\ncat <<'EOF' > /workspace/answer.json\n" + json.dumps(ans) + "\nEOF\n",
@@ -459,14 +466,14 @@ class ValidateTasksTests(unittest.TestCase):
                 encoding="utf-8",
             )
             errs, warns = vt.validate_task(t, frozen_tasks={}, source_idx={}, bigram_idx={}, check_media=False)
-            self.assertTrue(any("cannot be synthetic or placeholder" in e for e in errs), errs)
+            self.assertTrue(any("cannot be a placeholder" in e for e in errs), errs)
             self.assertTrue(any("literally matches ground-truth labels" in e for e in errs), errs)
             self.assertTrue(any("strictly periodic categorical label sequence" in w for w in warns), warns)
             # Frozen v0.1 tasks remain exempt from new-task anti-slop errors
             errs_f, _ = vt.validate_task(
                 t, frozen_tasks={t.name: {"git_tree": "abc"}}, source_idx={}, bigram_idx={}, check_media=False
             )
-            self.assertFalse(any("cannot be synthetic or placeholder" in e for e in errs_f))
+            self.assertFalse(any("cannot be a placeholder" in e for e in errs_f))
             self.assertFalse(any("literally matches ground-truth labels" in e for e in errs_f))
 
     def test_near_static_video_emits_warning(self) -> None:

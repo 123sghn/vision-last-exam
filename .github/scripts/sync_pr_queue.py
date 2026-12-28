@@ -398,55 +398,39 @@ def fetch_remote_task_toml(repo: str, head_sha: str, task_id: str) -> dict | Non
 
 
 def missing_new_task_evidence(body: str) -> list[str]:
-    """Return missing mandatory PR-body evidence items for new-task submissions.
+    """Catch truly blank / untouched PR templates at $0 before invoking AI pre-screen.
 
-    Strips HTML comments first so untouched template placeholders never pass.
-    Checks objective presence of (1) a Solvability Reason explanation and
-    (2) a named frontier/baseline model failure summary (per docs/TASK_DESIGN.md).
+    Semantic evaluation of Solvability Reason, GT provenance, and frontier self-eval
+    (across BOTH the PR body and `authoring/` files) is handled by `scripts/ai_prescreen_pr.py`.
+    Pass immediately if the author wrote substantive non-template content or referenced `authoring/`.
     """
     cleaned = re.sub(r"<!--.*?-->", "", body or "", flags=re.S).strip()
-    lower = cleaned.lower()
-    missing: list[str] = []
+    if not cleaned:
+        return ["**PR description** (blank PR template; please summarize the task & Solvability Reason or link `authoring/` notes)"]
+    if "authoring/" in cleaned.lower():
+        return []
 
-    solv_ok = False
-    solv_match = re.search(
-        r"(?:solvability\s*reason|why\s+solvable|how\s+to\s+solve|solvability|可解性|可解原因)[^\n]*\n?([\s\S]{0,600})",
-        cleaned,
+    # Strip boilerplate headings, empty template field bullets, and checklist lines.
+    kept_lines: list[str] = []
+    boilerplate_re = re.compile(
+        r"^(?:#{1,6}\s+.*|-\s*\[[ xX]?\]\s+.*|-\s*\*\*(?:Type|Task ID\(s\)|Domain\s*/\s*Capability[^*]*|HF Asset PR[^*]*|Solvability Reason|Ground Truth Provenance|Frontier Model[^*]*):?\*\*\s*(?:``|`N/A`|N/A|TBD|TODO|None)?\s*)$",
         re.I,
     )
-    if solv_match:
-        snippet = re.sub(r"[\s`*_:#\-\[\]()>]+", "", solv_match.group(0))
-        body_tail = re.sub(
-            r"^(?:solvabilityreason|whysolvable|howtosolve|solvability|可解性|可解原因)+",
-            "",
-            snippet,
-            flags=re.I,
-        )
-        if len(body_tail) >= 24 and body_tail.lower() not in {"n/a", "na", "tbd", "todo", "none"}:
-            solv_ok = True
-    if not solv_ok:
-        missing.append(
-            "**Solvability Reason** (3–4 sentences citing decisive frames/regions, derivation chain, and tolerance)"
-        )
+    for raw_ln in cleaned.splitlines():
+        ln = raw_ln.strip()
+        if not ln or boilerplate_re.match(ln):
+            continue
+        # Strip leading template label prefixes if the author filled text on the same line
+        ln = re.sub(r"^-\s*\*\*[^*]+\*\*\s*", "", ln).strip()
+        if ln and ln.lower() not in {"n/a", "na", "tbd", "todo", "none", "``"}:
+            kept_lines.append(ln)
 
-    has_model = bool(
-        re.search(
-            r"\b(?:claude|opus|sonnet|gpt[- ]?[456]|astra|gemini|qwen|o[134](?:[- ]?(?:mini|pro|high))?)\b",
-            lower,
-        )
-    )
-    has_fail = bool(
-        re.search(
-            r"\b(?:fail(?:ed|s|ure)?|0/1|0\.0|reward\s*[=:]\s*0|wrong|incorrect|miss(?:ed|es)?|score[sd]?\s*0|airgap(?:ped)?)\b|失败|错误|零分",
-            lower,
-        )
-    )
-    if not (has_model and has_fail):
-        missing.append(
-            "**Frontier Model Failure** (named flagship model + airgapped `reward = 0` failure attribution per `docs/TASK_DESIGN.md` §2.2)"
-        )
-
-    return missing
+    substantive = re.sub(r"[\s`*_:#\-\[\]()>]+", "", " ".join(kept_lines))
+    if len(substantive) >= 40:
+        return []
+    return [
+        "**PR description** (untouched/blank template; please fill out the task summary & Solvability Reason or link `authoring/` notes)"
+    ]
 
 
 def ai_prescreen_bounce_active(

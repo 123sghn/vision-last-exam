@@ -52,7 +52,6 @@ AI_TIER_LABELS: dict[str, tuple[str, str]] = {
     "ai:reject": ("B60205", "AI pre-screen high-confidence reject (closed with feedback; reply to request human reopen)"),
 }
 SUBSTANTIVE_REJECT_CODES = {
-    "missing_frontier_baseline",
     "weak_solvability_reason",
     "missing_or_subjective_gt_provenance",
     "prompt_verifier_mismatch_or_edge_bug",

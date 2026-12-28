@@ -525,13 +525,22 @@ class QueueWorkflowTests(unittest.TestCase):
         m = self.execute(
             event="workflow_run",
             runs=[ci()],
-            pr_body="## Summary\n<!-- Solvability Reason placeholder -->\n- **Solvability Reason:**\n- **Frontier Model Failure:**\n",
+            pr_body="## Summary\n<!-- Solvability Reason placeholder -->\n- **Solvability Reason:**\n- **Frontier Model Self-Evaluation:**\n",
             reviewers_toml='auto_assign_categories = ["task-fix", "new-task"]\ndefault = ["rev1", "rev2"]\n',
         )
         _, card = self.assert_state(m, "waiting-on-author", assigned=False)
         self.assertIn("❌ Missing PR evidence", card)
-        self.assertIn("Solvability Reason", card)
-        self.assertIn("Frontier Model Failure", card)
+        self.assertIn("PR description", card)
+
+    def test_new_task_authoring_link_passes_zero_api_template_gate(self):
+        m = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            pr_body="See authoring/PROVENANCE.md for details.",
+            reviewers_toml='auto_assign_categories = ["task-fix", "new-task"]\ndefault = ["rev1", "rev2"]\n',
+        )
+        _, card = self.assert_state(m, "waiting-on-reviewer", assigned=True)
+        self.assertIn("✅ PR evidence present", card)
 
     def test_new_task_edited_pr_body_unblocks_and_assigns_reviewers(self):
         m = self.execute(

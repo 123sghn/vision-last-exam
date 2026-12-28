@@ -33,17 +33,13 @@ except Exception:  # pragma: no cover - optional helper fallback
     prompt_audit = None
 
 PLACEHOLDER_SOURCE_TOKENS = {
-    "synthetic",
-    "generated",
-    "simulated",
-    "ai-generated",
-    "rendered",
     "placeholder",
     "none",
     "n/a",
     "na",
     "tbd",
     "todo",
+    "unknown",
 }
 
 TASK_ID_RE = re.compile(r"^([a-z]+)-[a-z0-9-]+-\d{3}$")
@@ -804,7 +800,7 @@ def validate_task(
             prov_val = str(meta.get(prov_key, "")).strip().lower()
             if prov_val in PLACEHOLDER_SOURCE_TOKENS:
                 errors.append(
-                    f"[metadata].{prov_key}={meta.get(prov_key)!r} cannot be synthetic or placeholder for new VLE tasks; cite verifiable real-world provenance"
+                    f"[metadata].{prov_key}={meta.get(prov_key)!r} cannot be a placeholder for new VLE tasks; cite verifiable media or simulation provenance"
                 )
 
     lic_low = str(meta.get("source_license", "")).strip().lower()

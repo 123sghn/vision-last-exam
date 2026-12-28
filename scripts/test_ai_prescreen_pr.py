@@ -109,8 +109,8 @@ class AiPrescreenTests(unittest.TestCase):
             ok, _ = ap.check_apply_eligibility("o/r", 42, {})
             self.assertTrue(ok)
 
-            # Missing PR-body evidence -> blocked at $0 before LLM call
-            pr_obj = dict(base_pr, body="Short PR body without required sections.")
+            # Blank/untouched PR template -> blocked at $0 before LLM call
+            pr_obj = dict(base_pr, body="## Summary\n<!-- placeholder -->\n- **Solvability Reason:**\n")
             ok, reason = ap.check_apply_eligibility("o/r", 42, {})
             self.assertFalse(ok)
             self.assertIn("zero-API gate", reason)
