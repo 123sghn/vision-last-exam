@@ -21,9 +21,10 @@ default = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
 # Maintainers auto-assigned as PR Assignee (triggers GitHub email notification) once a PR reaches `ready-to-merge`
 merge_maintainers = ["YihDu", "tongxuluo", "bijiaxihh", "WangRongsheng"]
 
-# Queue 3 (`design-todo`) core owners auto-assigned on design/data/solvability dispute Issues
+# Queue 3 (`design-todo`) & `[Idea]` core owners auto-assigned by issue-triage.yml
 [triage]
 design_admins = ["tongxuluo", "bijiaxihh"]
+idea_admins = ["tongxuluo"]
 
 # Per-category reviewer pools (`bijiaxihh` focuses on design-todo only; `WangRongsheng` focuses on new-task)
 [categories]

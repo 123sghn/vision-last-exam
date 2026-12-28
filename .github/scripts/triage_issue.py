@@ -203,6 +203,11 @@ def triage_issue(repo: str, issue_number: int, *, dry_run: bool = False) -> str 
     elif bucket == "idea":
         if "idea" not in labels:
             labels_to_add.append("idea")
+        if not assignees:
+            idea_admins = list((cfg.get("triage") or {}).get("idea_admins") or ["tongxuluo"])
+            for u in idea_admins:
+                if u.lower() != author.lower() and u.lower() not in assignees:
+                    assignees_to_add.append(u)
 
     for lbl in labels_to_add:
         ensure_label(repo, lbl, dry_run)

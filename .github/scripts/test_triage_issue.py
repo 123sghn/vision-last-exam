@@ -91,6 +91,30 @@ class IssueTriageTests(unittest.TestCase):
         # rev_a is the author (excluded); rev_c has load 1 < rev_b load 5 -> assigns rev_c
         self.assertTrue(any(m == "POST" and ep.endswith("/issues/101/assignees") and p == {"assignees": ["rev_c"]} for m, ep, p in calls))
 
+    def test_idea_issue_assigns_idea_admins(self):
+        calls = []
+
+        def fake_api(endpoint, *, method="GET", payload=None, paginate=False):
+            calls.append((method, endpoint, payload))
+            if method == "GET" and endpoint.endswith("/issues/311"):
+                return {
+                    "state": "open",
+                    "title": "[Idea] astro-moon-relight-001",
+                    "body": "Proposal",
+                    "user": {"login": "bob"},
+                    "labels": [],
+                    "assignees": [],
+                }
+            return {}
+
+        cfg = {"triage": {"idea_admins": ["tongxuluo"]}}
+        with patch.object(ti, "gh_api", side_effect=fake_api), patch.object(ti, "load_config", return_value=cfg):
+            bucket = ti.triage_issue("o/r", 311)
+
+        self.assertEqual(bucket, "idea")
+        self.assertTrue(any(m == "POST" and ep.endswith("/issues/311/labels") and p == {"labels": ["idea"]} for m, ep, p in calls))
+        self.assertTrue(any(m == "POST" and ep.endswith("/issues/311/assignees") and p == {"assignees": ["tongxuluo"]} for m, ep, p in calls))
+
 
 if __name__ == "__main__":
     unittest.main()
