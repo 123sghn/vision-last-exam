@@ -19,7 +19,11 @@ auto_assign_categories = ["task-fix", "new-task"]
 default = ["bijiaxihh", "joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
 
 # Maintainers auto-assigned as PR Assignee (triggers GitHub email notification) once a PR reaches `ready-to-merge`
-merge_maintainers = ["YihDu"]
+merge_maintainers = ["YihDu", "tongxuluo", "bijiaxihh", "WangRongsheng"]
+
+# Queue 3 (`design-todo`) core owners auto-assigned on design/data/solvability dispute Issues
+[triage]
+design_admins = ["tongxuluo", "bijiaxihh"]
 
 # Per-category reviewer pools (`bijiaxihh` focuses on task-fix & design-todo; `WangRongsheng` focuses on new-task)
 [categories]

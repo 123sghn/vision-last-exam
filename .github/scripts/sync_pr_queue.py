@@ -212,6 +212,111 @@ def sync_merge_assignees(
                     print(f"::warning::Failed to unassign @{actual} on PR #{pr_number}: {proc.stderr.strip()}")
 
 
+def fetch_reviewer_workloads(repo: str, roster: set[str]) -> dict[str, int]:
+    """Fetch cumulative before+after reviewer workload via GitHub GraphQL (1 lightweight query).
+
+    Counts:
+      - Open non-draft, non-design-todo PRs where the reviewer is currently requested OR has
+        submitted a decisive review (APPROVED / CHANGES_REQUESTED);
+      - Recent closed/merged PRs (up to 100) where the reviewer submitted a decisive review.
+    Returns {} on any error (e.g. offline unit-test stub) so caller falls back cleanly to hash rotation.
+    """
+    if not roster or "/" not in repo:
+        return {}
+    owner, name = repo.split("/", 1)
+    roster_low = {u.lower() for u in roster}
+    loads = {u: 0 for u in roster_low}
+
+    query = """
+    query($owner: String!, $name: String!, $cursor: String) {
+      repository(owner: $owner, name: $name) {
+        openPrs: pullRequests(states: OPEN, first: 100, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            isDraft
+            author { login }
+            labels(first: 15) { nodes { name } }
+            reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } } } }
+            reviews(last: 20) { nodes { author { login } state } }
+          }
+        }
+      }
+    }
+    """
+    closed_query = """
+    query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) {
+        closedPrs: pullRequests(states: [CLOSED, MERGED], last: 100) {
+          nodes {
+            author { login }
+            reviews(last: 20) { nodes { author { login } state } }
+          }
+        }
+      }
+    }
+    """
+
+    def run_gql(q: str, variables: dict[str, str]) -> dict | None:
+        cmd = ["gh", "api", "graphql", "-f", f"query={q}"]
+        for k, v in variables.items():
+            cmd.extend(["-f", f"{k}={v}"])
+        proc = subprocess.run(cmd, text=True, capture_output=True)
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return None
+        try:
+            return json.loads(proc.stdout)
+        except Exception:
+            return None
+
+    cursor: str | None = None
+    for _ in range(5):
+        vars_open = {"owner": owner, "name": name}
+        if cursor:
+            vars_open["cursor"] = cursor
+        res = run_gql(query, vars_open)
+        conn = (((res or {}).get("data") or {}).get("repository") or {}).get("openPrs")
+        if not isinstance(conn, dict):
+            return {}
+        for pr in conn.get("nodes") or []:
+            if not isinstance(pr, dict) or pr.get("isDraft"):
+                continue
+            lbls = {str(l.get("name") or "") for l in ((pr.get("labels") or {}).get("nodes") or [])}
+            if "design-todo" in lbls or "infra" in lbls:
+                continue
+            author_low = str(((pr.get("author") or {}).get("login")) or "").lower()
+            engaged: set[str] = set()
+            for rr in (pr.get("reviewRequests") or {}).get("nodes") or []:
+                u = str(((rr.get("requestedReviewer") or {}).get("login")) or "").lower()
+                if u in roster_low and u != author_low:
+                    engaged.add(u)
+            for rv in (pr.get("reviews") or {}).get("nodes") or []:
+                u = str(((rv.get("author") or {}).get("login")) or "").lower()
+                if u in roster_low and u != author_low and rv.get("state") in {"APPROVED", "CHANGES_REQUESTED"}:
+                    engaged.add(u)
+            for u in engaged:
+                loads[u] += 1
+        pi = conn.get("pageInfo") or {}
+        if not pi.get("hasNextPage") or not pi.get("endCursor"):
+            break
+        cursor = str(pi["endCursor"])
+
+    res_closed = run_gql(closed_query, {"owner": owner, "name": name})
+    closed_nodes = ((((res_closed or {}).get("data") or {}).get("repository") or {}).get("closedPrs") or {}).get("nodes") or []
+    for pr in closed_nodes:
+        if not isinstance(pr, dict):
+            continue
+        author_low = str(((pr.get("author") or {}).get("login")) or "").lower()
+        reviewers_seen: set[str] = set()
+        for rv in (pr.get("reviews") or {}).get("nodes") or []:
+            u = str(((rv.get("author") or {}).get("login")) or "").lower()
+            if u in roster_low and u != author_low and rv.get("state") in {"APPROVED", "CHANGES_REQUESTED"}:
+                reviewers_seen.add(u)
+        for u in reviewers_seen:
+            loads[u] += 1
+
+    return loads
+
+
 def pick_reviewers(
     task_id: str,
     pr_author: str,
@@ -219,6 +324,7 @@ def pick_reviewers(
     count: int | None = 1,
     exclude: set[str] | None = None,
     category: str | None = None,
+    workloads: dict[str, int] | None = None,
 ) -> list[str]:
     if count is not None and count <= 0:
         return []
@@ -228,7 +334,8 @@ def pick_reviewers(
     prefix = task_id.split("-")[0]
     cat_pool = list((cfg.get("categories") or {}).get(category or "") or [])
     base_pool = cat_pool if cat_pool else list(cfg.get("default") or [])
-    raw_pool: list[str] = list(cfg.get("domains", {}).get(prefix) or []) + base_pool
+    domain_pool = list(cfg.get("domains", {}).get(prefix) or [])
+    raw_pool: list[str] = domain_pool + base_pool
     excluded = {pr_author.lower()} | {u.lower() for u in (exclude or set())}
     candidates: list[str] = []
     seen: set[str] = set()
@@ -240,8 +347,19 @@ def pick_reviewers(
         candidates.append(str(u).strip())
     if not candidates:
         return []
-    start = int(hashlib.sha256(f"{prefix}:{pr_number}".encode()).hexdigest(), 16) % len(candidates)
     take = len(candidates) if count is None else min(count, len(candidates))
+    if workloads:
+        domain_low = {str(u).strip().lower() for u in domain_pool}
+        ordered = sorted(
+            candidates,
+            key=lambda u: (
+                0 if u.lower() in domain_low else 1,
+                workloads.get(u.lower(), 0),
+                int(hashlib.sha256(f"{prefix}:{pr_number}:{u.lower()}".encode()).hexdigest(), 16),
+            ),
+        )
+        return ordered[:take]
+    start = int(hashlib.sha256(f"{prefix}:{pr_number}".encode()).hexdigest(), 16) % len(candidates)
     return [candidates[(start + offset) % len(candidates)] for offset in range(take)]
 
 
@@ -802,6 +920,7 @@ def handle_pr(
             for u in stale_reviewers
             if u.lower() not in engaged_low and u.lower() != pr_author.lower()
         ]
+        workloads = fetch_reviewer_workloads(repo, roster)
         fresh_candidates = pick_reviewers(
             touched_tasks[0],
             pr_author=pr_author,
@@ -809,6 +928,7 @@ def handle_pr(
             count=None,
             exclude=engaged_low | {u.lower() for u in prior_candidates},
             category=category_label,
+            workloads=workloads,
         )
         candidates = prior_candidates + fresh_candidates
         for rev in candidates:

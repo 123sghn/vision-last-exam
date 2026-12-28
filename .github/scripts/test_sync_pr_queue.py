@@ -867,5 +867,30 @@ class QueueWorkflowTests(unittest.TestCase):
         self.assert_state(m4, "waiting-on-reviewer", assigned=True)
 
 
+    def test_pick_reviewers_prefers_lowest_cumulative_workload(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("_spq", ROOT / ".github" / "scripts" / "sync_pr_queue.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        orig_cfg = mod.load_reviewer_config
+        try:
+            mod.load_reviewer_config = lambda: {
+                "categories": {"new-task": ["rev_busy", "rev_mid", "rev_idle"]},
+                "domains": {},
+            }
+            picked = mod.pick_reviewers(
+                "phys-demo-001",
+                pr_author="someone",
+                pr_number=999,
+                count=2,
+                category="new-task",
+                workloads={"rev_busy": 40, "rev_mid": 20, "rev_idle": 5},
+            )
+            self.assertEqual(picked, ["rev_idle", "rev_mid"])
+        finally:
+            mod.load_reviewer_config = orig_cfg
+
+
 if __name__ == "__main__":
     unittest.main()
