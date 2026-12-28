@@ -49,7 +49,15 @@ AI_TIER_LABELS: dict[str, tuple[str, str]] = {
     "ai:strong-accept": ("0E8A16", "AI pre-screen tentative signal: Strong Accept (advisory; human reviewers decide)"),
     "ai:borderline": ("FBCA04", "AI pre-screen tentative signal: Borderline (advisory; separate from human v0.2-borderline)"),
     "ai:needs-fix": ("D93F0B", "AI pre-screen tentative signal: Needs Fix (initial checklist posted)"),
-    "ai:reject": ("B60205", "AI pre-screen high-confidence red flag: likely Reject (never auto-closes; human decides)"),
+    "ai:reject": ("B60205", "AI pre-screen high-confidence reject (closed with feedback; reply to request human reopen)"),
+}
+SUBSTANTIVE_REJECT_CODES = {
+    "missing_frontier_baseline",
+    "weak_solvability_reason",
+    "missing_or_subjective_gt_provenance",
+    "prompt_verifier_mismatch_or_edge_bug",
+    "shortcut_or_high_random_baseline",
+    "visible_leak_or_face_policy_conflict",
 }
 
 
@@ -122,12 +130,61 @@ def lookup_unique_open_pr(repo: str, sha: str, head_repo: str, head_ref: str, en
     return matches[0] if len(matches) == 1 else None
 
 
+def _missing_pr_body_evidence(body: str) -> list[str]:
+    """Reuse sync_pr_queue.missing_new_task_evidence so zero-API gate stays single-source-of-truth."""
+    sync_path = REPO_ROOT / ".github" / "scripts" / "sync_pr_queue.py"
+    if sync_path.is_file():
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("_vle_sync_pr_queue", sync_path)
+        if spec and spec.loader:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)  # type: ignore[union-attr]
+            fn = getattr(mod, "missing_new_task_evidence", None)
+            if callable(fn):
+                return list(fn(body))
+    return []
+
+
+def _has_green_pr_ci(repo: str, pr: dict, env: dict[str, str]) -> bool:
+    """Return True iff the newest pull_request ci.yml run for this exact PR head completed with success."""
+    head = pr.get("head") or {}
+    sha = head.get("sha") or ""
+    head_repo = (head.get("repo") or {}).get("full_name") or ""
+    head_ref = head.get("ref") or ""
+    pr_num = pr.get("number")
+    if not sha or not head_repo or not head_ref:
+        return False
+    resp = gh_api_json(
+        f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha}&per_page=30",
+        env,
+    )
+    runs = (resp or {}).get("workflow_runs", []) if isinstance(resp, dict) else []
+    matches = [
+        r for r in runs
+        if r.get("event") == "pull_request"
+        and (r.get("path") or "").split("@", 1)[0] == ".github/workflows/ci.yml"
+        and r.get("head_sha") == sha
+        and (r.get("head_repository") or {}).get("full_name") == head_repo
+        and r.get("head_branch") == head_ref
+        and (
+            not r.get("pull_requests")
+            or any(p.get("number") == pr_num for p in (r.get("pull_requests") or []))
+        )
+    ]
+    if not matches:
+        return False
+    latest = max(matches, key=lambda r: (r.get("created_at", ""), r["id"]))
+    return latest.get("status") == "completed" and latest.get("conclusion") == "success"
+
+
 def check_apply_eligibility(
     repo: str,
     pr_number: int,
     env: dict[str, str],
     *,
     force: bool = False,
+    require_green_ci: bool = False,
 ) -> tuple[bool, str]:
     """Return (eligible, reason) before spending LLM tokens on an automated --apply run."""
     pr = gh_api_json(f"repos/{repo}/pulls/{pr_number}", env)
@@ -151,6 +208,11 @@ def check_apply_eligibility(
         return False, "existing frozen v0.1 task-fix PR"
 
     if not force:
+        missing_ev = _missing_pr_body_evidence(str(pr.get("body") or ""))
+        if missing_ev:
+            return False, f"missing mandatory PR-body evidence ({len(missing_ev)} item(s)); deferred to zero-API gate"
+        if require_green_ci and not _has_green_pr_ci(repo, pr, env):
+            return False, "CI is not green on current head SHA"
         if pr.get("requested_reviewers"):
             return False, "already has requested reviewers"
         reviews = gh_api_json(f"repos/{repo}/pulls/{pr_number}/reviews?per_page=100", env, paginate=True) or []
@@ -165,6 +227,15 @@ def check_apply_eligibility(
                 return False, "already pre-screened once (anti-loop guarantee)"
 
     return True, "eligible"
+
+
+def should_auto_close_reject(verdict: dict) -> bool:
+    """Only auto-close high-confidence Reject verdicts backed by at least one substantive defect."""
+    if select_ai_tier_label(verdict) != "ai:reject":
+        return False
+    fixes = [x for x in (verdict.get("actionable_fixes") or []) if isinstance(x, dict)]
+    codes = {str(x.get("code") or "").strip() for x in fixes}
+    return bool(codes & SUBSTANTIVE_REJECT_CODES)
 
 
 def render_prescreen_comment(bundle: dict, verdict: dict) -> tuple[str, bool]:
@@ -188,20 +259,30 @@ def render_prescreen_comment(bundle: dict, verdict: dict) -> tuple[str, bool]:
     closest = str(verdict.get("closest_v01_task") or "").strip()
     summary = str(verdict.get("one_line_summary") or "").strip()
 
-    is_bounce = (rec == "BOUNCE_FOR_FIX") and bool(fixes)
+    auto_close = should_auto_close_reject(verdict)
+    is_bounce = ((rec == "BOUNCE_FOR_FIX") and bool(fixes)) or auto_close
     lines = [PRESCREEN_MARKER]
     if is_bounce and head_sha:
         lines.append(f"{BOUNCE_MARKER_PREFIX}{head_sha} -->")
 
     if is_bounce:
-        lines.extend(
-            [
-                f"Hi @{author}, thank you for contributing this task to VLE! "
-                "To help our volunteer reviewers focus on the raw media and scientific design, "
-                "we ran an automated initial checklist and found the following item(s) to address before reviewer assignment:",
-                "",
-            ]
-        )
+        if auto_close:
+            lines.extend(
+                [
+                    f"Hi @{author}, thank you for submitting a task to VLE! "
+                    "Our automated quality pre-screen flagged high-confidence acceptance blockers against `docs/TASK_DESIGN.md`:",
+                    "",
+                ]
+            )
+        else:
+            lines.extend(
+                [
+                    f"Hi @{author}, thank you for contributing this task to VLE! "
+                    "To help our volunteer reviewers focus on the raw media and scientific design, "
+                    "we ran an automated initial checklist and found the following item(s) to address before reviewer assignment:",
+                    "",
+                ]
+            )
         for idx, fx in enumerate(fixes, 1):
             rule = str(fx.get("rule_ref") or fx.get("rule") or fx.get("code") or "TASK_DESIGN.md").strip()
             loc = str(fx.get("location") or "").strip()
@@ -210,13 +291,22 @@ def render_prescreen_comment(bundle: dict, verdict: dict) -> tuple[str, bool]:
             detail = f"{issue}. {how}." if (issue and how) else (f"{issue}." if issue else f"{how}.")
             loc_str = f" (`{loc}`)" if loc else ""
             lines.append(f"{idx}. **{rule}**{loc_str}: {detail}")
-        lines.extend(
-            [
-                "",
-                "This automated check runs **at most once per PR** (no automated rejection loops). "
-                "Once you push an updated commit—or reply below if any item looks mistaken or already addressed—this PR will automatically route to a human reviewer.",
-            ]
-        )
+        if auto_close:
+            lines.extend(
+                [
+                    "",
+                    "Because this submission triggered a high-confidence rejection screen, we are closing this PR for now to keep the review queue focused. "
+                    "**If this looks like a false positive or we overlooked evidence, please reply directly in this thread — a human maintainer will review it and reopen the PR right away.**",
+                ]
+            )
+        else:
+            lines.extend(
+                [
+                    "",
+                    "This automated check runs **at most once per PR** (no automated rejection loops). "
+                    "Once you push an updated commit—or reply below if any item looks mistaken or already addressed—this PR will automatically route to a human reviewer.",
+                ]
+            )
     else:
         lines.extend(
             [
@@ -318,11 +408,12 @@ def sync_ai_tier_label(
 
 
 def apply_prescreen_result(repo: str, bundle: dict, verdict: dict, env: dict[str, str], dry_run: bool = False) -> bool:
-    """Post the pre-screen comment, sync the advisory `ai:*` tier label, and return whether bounced."""
+    """Post the pre-screen comment, sync the advisory `ai:*` tier label, and close high-confidence rejects."""
     body, is_bounce = render_prescreen_comment(bundle, verdict)
     pr_num = bundle["number"]
     tier_label = select_ai_tier_label(verdict)
-    action = "BOUNCE" if is_bounce else "PASS"
+    auto_close = should_auto_close_reject(verdict)
+    action = "REJECT_CLOSE" if auto_close else ("BOUNCE" if is_bounce else "PASS")
     print(f"PR #{pr_num}: AI pre-screen -> {action} (label={tier_label})", file=sys.stderr)
     if not dry_run:
         gh_api_json(
@@ -332,6 +423,16 @@ def apply_prescreen_result(repo: str, bundle: dict, verdict: dict, env: dict[str
             payload={"body": body},
         )
     sync_ai_tier_label(repo, pr_num, tier_label, list(bundle.get("labels") or []), env, dry_run=dry_run)
+    if auto_close:
+        if dry_run:
+            print(f"PR #{pr_num}: [dry-run] would close PR (high-confidence ai:reject)", file=sys.stderr)
+        else:
+            gh_api_json(
+                f"repos/{repo}/pulls/{pr_num}",
+                env,
+                method="PATCH",
+                payload={"state": "closed"},
+            )
     return is_bounce
 
 
@@ -742,6 +843,7 @@ def main() -> int:
     ap.add_argument("--no-media", action="store_true", help="Skip downloading media / 3x3 sheet")
     ap.add_argument("--legacy-gt-advisory", action="store_true", help="Treat missing GT bullet on older PRs as advisory")
     ap.add_argument("--check-eligible", action="store_true", help="Exit 0 iff target PR is eligible for --apply (no LLM call)")
+    ap.add_argument("--require-green-ci", action="store_true", help="Require completed success ci.yml run on current head SHA in eligibility check")
     ap.add_argument("--apply", action="store_true", help="Post idempotent pre-screen comment (max 1 automated bounce per PR)")
     ap.add_argument("--force", action="store_true", help="Bypass anti-loop guard when used with --apply")
     ap.add_argument("--dry-run", action="store_true", help="Run LLM and print rendered action without posting to GitHub")
@@ -764,7 +866,9 @@ def main() -> int:
     if args.check_eligible:
         any_eligible = False
         for num in target_prs:
-            ok, reason = check_apply_eligibility(args.repo, num, env, force=args.force)
+            ok, reason = check_apply_eligibility(
+                args.repo, num, env, force=args.force, require_green_ci=args.require_green_ci
+            )
             print(f"PR #{num}: eligible={ok} ({reason})", file=sys.stderr)
             if ok:
                 any_eligible = True
@@ -780,7 +884,9 @@ def main() -> int:
     skip_blind = args.skip_blind or os.environ.get("VLE_SKIP_BLIND", "").strip().lower() in {"1", "true", "yes"}
     for num in target_prs:
         if args.apply:
-            ok, reason = check_apply_eligibility(args.repo, num, env, force=args.force)
+            ok, reason = check_apply_eligibility(
+                args.repo, num, env, force=args.force, require_green_ci=args.require_green_ci
+            )
             if not ok:
                 print(f"PR #{num}: skipping AI pre-screen ({reason})", file=sys.stderr)
                 continue

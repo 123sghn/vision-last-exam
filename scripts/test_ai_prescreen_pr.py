@@ -56,14 +56,37 @@ class AiPrescreenTests(unittest.TestCase):
         self.assertIn("Verify native audio sync.", body)
 
     def test_check_apply_eligibility_enforces_anti_loop_and_scope(self):
+        good_body = (
+            "- **Solvability Reason:** Frames 10–15 clearly show the reference marker and uniquely determine the 3D angle within 0.5 deg.\n"
+            "- **Frontier Model Failure:** GPT-6.3 Astra xhigh airgapped run scored reward = 0 (misread phase inversion).\n"
+        )
         base_pr = {
+            "number": 42,
             "state": "open",
             "draft": False,
             "user": {"login": "alice"},
             "labels": [{"name": "new-task"}],
             "requested_reviewers": [],
+            "body": good_body,
+            "head": {"sha": "a" * 40, "ref": "task", "repo": {"full_name": "fork/vle"}},
         }
         files = [{"filename": "tasks/phys-brand-new-001/task.toml"}]
+        ci_runs = {
+            "workflow_runs": [
+                {
+                    "id": 1,
+                    "created_at": "2026-12-28T00:00:00Z",
+                    "event": "pull_request",
+                    "path": ".github/workflows/ci.yml",
+                    "head_sha": "a" * 40,
+                    "head_repository": {"full_name": "fork/vle"},
+                    "head_branch": "task",
+                    "pull_requests": [{"number": 42}],
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+            ]
+        }
 
         def fake_api(endpoint, env, paginate=False, method="GET", payload=None):
             if endpoint.endswith("/pulls/42"):
@@ -74,14 +97,33 @@ class AiPrescreenTests(unittest.TestCase):
                 return reviews_obj
             if endpoint.endswith("/comments?per_page=100"):
                 return comments_obj
+            if "/actions/workflows/ci.yml/runs?" in endpoint:
+                return ci_runs_obj
             raise AssertionError(endpoint)
 
         with patch.object(ap, "gh_api_json", side_effect=fake_api), patch.object(
             ap, "load_frozen_v01_ids", return_value={"phys-frozen-001"}
         ):
-            # Clean new-task PR -> eligible
-            pr_obj, reviews_obj, comments_obj = dict(base_pr), [], []
+            # Clean new-task PR with complete body -> eligible
+            pr_obj, reviews_obj, comments_obj, ci_runs_obj = dict(base_pr), [], [], dict(ci_runs)
             ok, _ = ap.check_apply_eligibility("o/r", 42, {})
+            self.assertTrue(ok)
+
+            # Missing PR-body evidence -> blocked at $0 before LLM call
+            pr_obj = dict(base_pr, body="Short PR body without required sections.")
+            ok, reason = ap.check_apply_eligibility("o/r", 42, {})
+            self.assertFalse(ok)
+            self.assertIn("zero-API gate", reason)
+
+            # require_green_ci blocks when CI is not green, allows when green
+            pr_obj = dict(base_pr)
+            ci_runs_obj = {"workflow_runs": []}
+            ok, reason = ap.check_apply_eligibility("o/r", 42, {}, require_green_ci=True)
+            self.assertFalse(ok)
+            self.assertIn("CI is not green", reason)
+
+            ci_runs_obj = dict(ci_runs)
+            ok, _ = ap.check_apply_eligibility("o/r", 42, {}, require_green_ci=True)
             self.assertTrue(ok)
 
             # Already pre-screened once -> ineligible (anti-loop)
@@ -90,7 +132,7 @@ class AiPrescreenTests(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIn("anti-loop", reason)
 
-            # Force overrides anti-loop
+            # Force overrides anti-loop and body gate
             ok, _ = ap.check_apply_eligibility("o/r", 42, {}, force=True)
             self.assertTrue(ok)
 
@@ -151,6 +193,29 @@ class AiPrescreenTests(unittest.TestCase):
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": fix}), "ai:needs-fix")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": []}), "ai:borderline")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": fix}), "ai:reject")
+
+    def test_auto_close_only_triggers_for_high_confidence_substantive_reject(self):
+        substantive = [{"code": "shortcut_or_high_random_baseline", "rule_ref": "§4.1", "issue": "Blind text scores 1.0", "how_to_fix": "Remove shortcut"}]
+        minor_only = [{"code": "clear_taxonomy_misclassification", "rule_ref": "§1.2", "issue": "Wrong capability", "how_to_fix": "Fix label"}]
+        self.assertTrue(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": substantive}))
+        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": minor_only}))
+        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": substantive}))
+        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Needs Fix", "confidence": "high", "actionable_fixes": substantive}))
+
+        bundle = {"number": 77, "author": "carol", "head_sha": "d" * 40, "labels": ["new-task"]}
+        verdict = {"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": substantive}
+        body, is_bounce = ap.render_prescreen_comment(bundle, verdict)
+        self.assertTrue(is_bounce)
+        self.assertIn("closing this PR for now", body)
+        self.assertIn("reopen the PR right away", body)
+
+        calls = []
+        def fake_api(endpoint, env, paginate=False, method="GET", payload=None):
+            calls.append((method, endpoint, payload))
+            return {}
+        with patch.object(ap, "gh_api_json", side_effect=fake_api):
+            ap.apply_prescreen_result("o/r", bundle, verdict, {}, dry_run=False)
+        self.assertTrue(any(m == "PATCH" and ep.endswith("/pulls/77") and p == {"state": "closed"} for m, ep, p in calls))
 
 
 if __name__ == "__main__":
