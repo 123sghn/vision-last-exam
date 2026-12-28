@@ -16,7 +16,7 @@ required_approvals = 2
 auto_assign_categories = ["task-fix", "new-task"]
 
 # Shared reviewer pool (fallback when a category pool is not explicitly overridden)
-default = ["bijiaxihh", "joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
+default = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
 
 # Maintainers auto-assigned as PR Assignee (triggers GitHub email notification) once a PR reaches `ready-to-merge`
 merge_maintainers = ["YihDu", "tongxuluo", "bijiaxihh", "WangRongsheng"]
@@ -25,9 +25,9 @@ merge_maintainers = ["YihDu", "tongxuluo", "bijiaxihh", "WangRongsheng"]
 [triage]
 design_admins = ["tongxuluo", "bijiaxihh"]
 
-# Per-category reviewer pools (`bijiaxihh` focuses on task-fix & design-todo; `WangRongsheng` focuses on new-task)
+# Per-category reviewer pools (`bijiaxihh` focuses on design-todo only; `WangRongsheng` focuses on new-task)
 [categories]
-task-fix = ["bijiaxihh", "joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
+task-fix = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
 new-task = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48", "WangRongsheng"]
 
 # Optional per-domain overrides (leave empty to route evenly via `default`)
