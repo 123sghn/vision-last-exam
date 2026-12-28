@@ -26,10 +26,10 @@ merge_maintainers = ["YihDu", "tongxuluo", "bijiaxihh", "WangRongsheng"]
 design_admins = ["tongxuluo", "bijiaxihh"]
 idea_admins = ["tongxuluo"]
 
-# Per-category reviewer pools (`bijiaxihh` focuses on design-todo only; `WangRongsheng` focuses on new-task)
+# Per-category reviewer pools (`bijiaxihh` focuses on design-todo only; `WangRongsheng` & `satsuki2486441738` focus on new-task)
 [categories]
 task-fix = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
-new-task = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48", "WangRongsheng"]
+new-task = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48", "WangRongsheng", "satsuki2486441738"]
 
 # Optional per-domain overrides (leave empty to route evenly via `default`)
 [domains]
