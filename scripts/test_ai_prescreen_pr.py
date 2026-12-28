@@ -48,12 +48,15 @@ class AiPrescreenTests(unittest.TestCase):
             "actionable_fixes": [],
             "advisory_notes": [],
             "human_eye_checks": ["Verify native audio sync."],
+            "_usage": {"prompt_tokens": 12000, "completion_tokens": 850, "total_tokens": 12850, "litellm_cost_usd": 0.0421},
         }
         body, is_bounce = ap.render_prescreen_comment(bundle, verdict)
         self.assertFalse(is_bounce)
         self.assertIn(ap.PRESCREEN_MARKER, body)
         self.assertNotIn(ap.BOUNCE_MARKER_PREFIX, body)
         self.assertIn("Verify native audio sync.", body)
+        self.assertIn("12,000 in / 850 out (12,850 tok · $0.0421)", body)
+        self.assertIn('<!-- vle-prescreen-usage: {"in":12000,"out":850,"total":12850,"usd":0.0421,"exact":true} -->', body)
 
     def test_check_apply_eligibility_enforces_anti_loop_and_scope(self):
         good_body = (

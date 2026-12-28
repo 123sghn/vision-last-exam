@@ -241,6 +241,36 @@ def should_auto_close_reject(verdict: dict) -> bool:
     return bool(codes & SUBSTANTIVE_REJECT_CODES)
 
 
+def extract_usage_summary(verdict: dict) -> dict | None:
+    """Return a clean, secret-free token & USD usage dict from verdict['_usage']."""
+    usage = verdict.get("_usage")
+    if not isinstance(usage, dict) or not usage:
+        return None
+    in_tok = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+    out_tok = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+    tot_tok = int(usage.get("total_tokens") or (in_tok + out_tok))
+    if in_tok <= 0 and out_tok <= 0 and tot_tok <= 0 and "litellm_cost_usd" not in usage:
+        return None
+    exact = False
+    usd = 0.0
+    if usage.get("litellm_cost_usd") is not None:
+        try:
+            usd = float(usage["litellm_cost_usd"])
+            exact = True
+        except (TypeError, ValueError):
+            pass
+    if not exact:
+        # Conservative public fallback estimate ($2.50/1M input, $10.00/1M output)
+        usd = (in_tok * 2.5 + out_tok * 10.0) / 1_000_000.0
+    return {
+        "in": in_tok,
+        "out": out_tok,
+        "total": tot_tok,
+        "usd": round(usd, 5),
+        "exact": exact,
+    }
+
+
 def render_prescreen_comment(bundle: dict, verdict: dict) -> tuple[str, bool]:
     """Render a polite PR comment and return (markdown_body, is_bounce)."""
     author = bundle.get("author") or "contributor"
@@ -339,7 +369,21 @@ def render_prescreen_comment(bundle: dict, verdict: dict) -> tuple[str, bool]:
             lines.append("- **Suggested human-eye media checks:**")
             for chk in eye_checks[:6]:
                 lines.append(f"  - {chk}")
+        usage_meta = extract_usage_summary(verdict)
+        if usage_meta:
+            cost_prefix = "$" if usage_meta["exact"] else "~$"
+            lines.append(
+                f"- **Pre-screen usage:** `{usage_meta['in']:,} in / {usage_meta['out']:,} out "
+                f"({usage_meta['total']:,} tok · {cost_prefix}{usage_meta['usd']:.4f})`"
+            )
         lines.extend(["", "</details>"])
+    else:
+        usage_meta = extract_usage_summary(verdict)
+
+    if usage_meta:
+        lines.append(
+            f"<!-- vle-prescreen-usage: {json.dumps(usage_meta, separators=(',', ':'))} -->"
+        )
 
     return "\n".join(lines).strip() + "\n", is_bounce
 
