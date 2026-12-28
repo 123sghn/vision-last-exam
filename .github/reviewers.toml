@@ -21,10 +21,10 @@ default = ["bijiaxihh", "joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "li
 # Maintainers auto-assigned as PR Assignee (triggers GitHub email notification) once a PR reaches `ready-to-merge`
 merge_maintainers = ["YihDu"]
 
-# Per-category reviewer pools (`bijiaxihh` focuses on task-fix & design-todo, excluded from new-task auto-assignment)
+# Per-category reviewer pools (`bijiaxihh` focuses on task-fix & design-todo; `WangRongsheng` focuses on new-task)
 [categories]
 task-fix = ["bijiaxihh", "joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
-new-task = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48"]
+new-task = ["joeyyhu", "Qiming-Zhu", "rosierao", "hongxing-pan", "lijm48", "WangRongsheng"]
 
 # Optional per-domain overrides (leave empty to route evenly via `default`)
 [domains]
