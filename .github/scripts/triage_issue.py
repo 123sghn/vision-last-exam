@@ -82,7 +82,9 @@ def classify_issue(title: str, body: str, labels: set[str]) -> str | None:
 
 
 def fetch_task_fix_loads(repo: str, pool: list[str]) -> dict[str, int]:
-    """Count open task-fix Issues (assigned) + open task-fix PRs (requested) per pool member."""
+    """Count global cumulative workload per pool member so Fix Issue routing stays balanced
+    with PR reviews (open task-fix Issues + open PRs pending/reviewed + recent closed reviewed PRs).
+    """
     loads = {u.lower(): 0 for u in pool}
     if not loads:
         return loads
@@ -92,7 +94,7 @@ def fetch_task_fix_loads(repo: str, pool: list[str]) -> dict[str, int]:
             paginate=True,
         ) or []
         for item in open_issues:
-            if not isinstance(item, dict):
+            if not isinstance(item, dict) or "pull_request" in item:
                 continue
             lbls = {str(l.get("name") or "") for l in (item.get("labels") or [])}
             if "design-todo" in lbls:
@@ -101,17 +103,38 @@ def fetch_task_fix_loads(repo: str, pool: list[str]) -> dict[str, int]:
                 low = str(a.get("login") or "").lower()
                 if low in loads:
                     loads[low] += 1
-        open_prs = gh_api(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True) or []
-        for pr in open_prs:
-            if not isinstance(pr, dict) or pr.get("draft"):
-                continue
-            lbls = {str(l.get("name") or "") for l in (pr.get("labels") or [])}
-            if "task-fix" not in lbls or "design-todo" in lbls:
-                continue
-            for r in pr.get("requested_reviewers") or []:
-                low = str(r.get("login") or "").lower()
+
+        # Add global cumulative PR workload (open pending + open reviewed + recent 100 closed reviewed)
+        # using sync_pr_queue.fetch_reviewer_workloads when available.
+        sync_path = Path(__file__).resolve().parent / "sync_pr_queue.py"
+        pr_loads: dict[str, int] = {}
+        if sync_path.is_file():
+            import importlib.util
+
+            spec = importlib.util.spec_from_file_location("_vle_spq_triage", sync_path)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)  # type: ignore[union-attr]
+                fn = getattr(mod, "fetch_reviewer_workloads", None)
+                if callable(fn):
+                    pr_loads = fn(repo, set(pool)) or {}
+
+        if pr_loads:
+            for low, cnt in pr_loads.items():
                 if low in loads:
-                    loads[low] += 1
+                    loads[low] += int(cnt)
+        else:
+            open_prs = gh_api(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True) or []
+            for pr in open_prs:
+                if not isinstance(pr, dict) or pr.get("draft"):
+                    continue
+                lbls = {str(l.get("name") or "") for l in (pr.get("labels") or [])}
+                if "design-todo" in lbls or "infra" in lbls:
+                    continue
+                for r in pr.get("requested_reviewers") or []:
+                    low = str(r.get("login") or "").lower()
+                    if low in loads:
+                        loads[low] += 1
     except Exception as exc:
         print(f"::warning::Could not fetch live task-fix loads ({exc}); falling back to hash tie-break.", file=sys.stderr)
     return loads

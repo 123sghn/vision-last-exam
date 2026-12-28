@@ -27,6 +27,7 @@ jobs:
         with:
           sparse-checkout: |
             .github/reviewers.toml
+            .github/scripts/sync_pr_queue.py
             .github/scripts/triage_issue.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
