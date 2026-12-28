@@ -129,7 +129,7 @@ class QueueWorkflowTests(unittest.TestCase):
                 requested_reviewers=(), assignees=(), reject_reviewers=(), silent_drop_reviewers=(),
                 reviewers_toml='default = ["reviewer"]\n', registry_obj=None,
                 advanced_head=None, updated_labels=None, pr_body=DEFAULT_NEW_TASK_BODY, updated_body=None,
-                review_state="approved", pr_action="synchronize",
+                review_state="approved", pr_action="synchronize", base_ref="main",
                 associated=(42,), ambiguous=False, other_fork=False, draft=False,
                 use_isolated_meta_dir=False, wf_path=".github/workflows/ci.yml"):
         workflow = (ROOT / ".github/workflows/pr-queue.yml").read_text()
@@ -155,6 +155,7 @@ class QueueWorkflowTests(unittest.TestCase):
                 "pr": {
                     "number": 42, "state": "open", "draft": draft, "user": {"login": "author"},
                     "body": pr_body,
+                    "base": {"ref": base_ref},
                     "head": {"sha": HEAD, "repo": {"full_name": "fork/vle"}, "ref": "task"},
                     "labels": [{"name": name} for name in (*initial_labels, *queue)],
                     "requested_reviewers": [{"login": u} for u in requested_reviewers],
@@ -890,6 +891,37 @@ class QueueWorkflowTests(unittest.TestCase):
             self.assertEqual(picked, ["rev_idle", "rev_mid"])
         finally:
             mod.load_reviewer_config = orig_cfg
+
+    def test_ready_to_merge_retargets_base_from_main_to_v02(self):
+        # 1. PR targeting main retargets automatically to v0.2 once ready-to-merge.
+        m1 = self.execute(
+            event="review_bridge",
+            queue=["waiting-on-reviewer"],
+            runs=[ci()],
+            reviews=[review("APPROVED")],
+            base_ref="main",
+        )
+        _, card1 = self.assert_state(m1, "ready-to-merge", assigned=False)
+        patches1 = [
+            x["payload"] for x in m1
+            if x["args"][0] == "api" and x["args"][1].endswith("/pulls/42") and "PATCH" in x["args"]
+        ]
+        self.assertEqual(patches1, [{"base": "v0.2"}])
+        self.assertIn("base branch set to `v0.2`", card1)
+
+        # 2. PR already targeting v0.2 does not issue a redundant PATCH.
+        m2 = self.execute(
+            event="review_bridge",
+            queue=["waiting-on-reviewer"],
+            runs=[ci()],
+            reviews=[review("APPROVED")],
+            base_ref="v0.2",
+        )
+        patches2 = [
+            x["payload"] for x in m2
+            if x["args"][0] == "api" and x["args"][1].endswith("/pulls/42") and "PATCH" in x["args"]
+        ]
+        self.assertEqual(patches2, [])
 
 
 if __name__ == "__main__":

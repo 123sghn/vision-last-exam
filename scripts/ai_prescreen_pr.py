@@ -40,8 +40,11 @@ import prescreen_media as pm  # noqa: E402
 
 VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
-MAX_TEXT_CHARS = 6000
-MAX_AUTHORING_CHARS = 3500
+MAX_TEXT_CHARS = 5000
+MAX_AUX_TEXT_CHARS = 2000
+MAX_BODY_CHARS = 3500
+MAX_AUTHORING_CHARS = 2000
+MAX_AUTHORING_FILES = 2
 MAX_MEDIA_DOWNLOAD_BYTES = 25 * 1024 * 1024
 PRESCREEN_MARKER = "<!-- vle-ai-prescreen-v1 -->"
 BOUNCE_MARKER_PREFIX = "<!-- vle-ai-prescreen-v1-bounce:"
@@ -481,14 +484,14 @@ def same_domain_summary(task_id: str) -> str:
                     if tpath.is_file():
                         try:
                             cfg = tomllib.loads(tpath.read_text(encoding="utf-8"))
-                            desc = str(cfg.get("task", {}).get("description", "")).strip()[:140]
+                            desc = str(cfg.get("task", {}).get("description", "")).strip()[:80]
                             cap = str(cfg.get("metadata", {}).get("capability", "")).strip()
                         except Exception:
                             pass
                     lines.append(f"- {tid} ({cap}): {desc}")
         except Exception:
             pass
-    return "\n".join(lines[:25]) or "(no existing v0.1 tasks in this domain prefix)"
+    return "\n".join(lines[:20]) or "(no existing v0.1 tasks in this domain prefix)"
 
 
 def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_media: bool = True) -> dict:
@@ -520,14 +523,14 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
 
     if task_id:
         base_prefix = f"tasks/{task_id}/"
-        key_files = [
-            f"{base_prefix}task.toml",
-            f"{base_prefix}instruction.md",
-            f"{base_prefix}tests/evaluate.py",
-            f"{base_prefix}tests/test.sh",
-            f"{base_prefix}solution/solve.sh",
-            f"{base_prefix}environment/Dockerfile",
-            f"{base_prefix}NOTICE",
+        key_file_caps = [
+            (f"{base_prefix}task.toml", MAX_AUX_TEXT_CHARS),
+            (f"{base_prefix}instruction.md", MAX_TEXT_CHARS),
+            (f"{base_prefix}tests/evaluate.py", MAX_TEXT_CHARS),
+            (f"{base_prefix}tests/test.sh", 1800),
+            (f"{base_prefix}solution/solve.sh", 2200),
+            (f"{base_prefix}environment/Dockerfile", 1800),
+            (f"{base_prefix}NOTICE", 1500),
         ]
         authoring_candidates = [
             fn for fn in filenames
@@ -540,10 +543,10 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
         authoring_files = sorted(
             authoring_candidates,
             key=lambda fn: (0 if any(tok in fn.lower() for tok in priority_tokens) else 1, fn),
-        )[:4]
-        for path in key_files:
+        )[:MAX_AUTHORING_FILES]
+        for path, cap in key_file_caps:
             if path in filenames:
-                txt = fetch_github_file_text(repo, path, head_sha, env, max_chars=MAX_TEXT_CHARS)
+                txt = fetch_github_file_text(repo, path, head_sha, env, max_chars=cap)
                 if txt:
                     file_texts[path] = txt
         for path in authoring_files:
@@ -607,7 +610,7 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
         "url": pr.get("html_url") or "",
         "head_sha": head_sha,
         "labels": [l["name"] for l in (pr.get("labels") or [])],
-        "body": (pr.get("body") or "")[:MAX_TEXT_CHARS],
+        "body": (pr.get("body") or "")[:MAX_BODY_CHARS],
         "task_id": task_id,
         "touched_tasks": touched_tasks,
         "file_texts": file_texts,

@@ -212,6 +212,34 @@ def sync_merge_assignees(
                     print(f"::warning::Failed to unassign @{actual} on PR #{pr_number}: {proc.stderr.strip()}")
 
 
+def ensure_v02_merge_base(
+    repo: str,
+    pr_number: int,
+    current_base: str,
+    category_label: str | None,
+    target_state: str | None,
+    dry_run: bool = False,
+) -> str:
+    """Auto-retarget task-fix / new-task PRs from frozen `main` to `v0.2` once `ready-to-merge`."""
+    if target_state != "ready-to-merge" or category_label not in {"task-fix", "new-task"}:
+        return current_base
+    if current_base != "main":
+        return current_base
+    print(f"PR #{pr_number}: ready-to-merge -> retargeting base branch 'main' -> 'v0.2'")
+    if dry_run:
+        return "v0.2"
+    try:
+        gh_api(
+            f"repos/{repo}/pulls/{pr_number}",
+            method="PATCH",
+            payload={"base": "v0.2"},
+        )
+        return "v0.2"
+    except Exception as exc:
+        print(f"::warning::Failed to retarget PR #{pr_number} base to v0.2: {exc}")
+        return current_base
+
+
 def fetch_reviewer_workloads(repo: str, roster: set[str]) -> dict[str, int]:
     """Fetch cumulative before+after reviewer workload via GitHub GraphQL (1 lightweight query).
 
@@ -605,6 +633,7 @@ def upsert_sticky_overview(
     ai_bounce_blocked: bool = False,
     capacity_warning: str = "",
     missing_evidence: list[str] | None = None,
+    base_ref: str = "",
     dry_run: bool = False,
 ) -> None:
     short_sha = head_sha[:7]
@@ -663,7 +692,10 @@ def upsert_sticky_overview(
         lines.append(f"| **Touched Tasks ({len(touched_tasks)})** | `{', '.join(touched_tasks)}` ⚠️ (1 PR = 1 Task required) |")
 
     if category_label in {"task-fix", "new-task"}:
-        lines.append("| **Merge Target** | `v0.2` (switch PR base to `v0.2` before merge) |")
+        if base_ref == "v0.2":
+            lines.append("| **Merge Target** | `v0.2` (base branch set to `v0.2`) |")
+        else:
+            lines.append("| **Merge Target** | `v0.2` (auto-retargets from `main` to `v0.2` once `ready-to-merge`) |")
         if missing_evidence:
             lines.append(
                 "| **Pre-Screen Gate** | ❌ Missing PR evidence: "
@@ -891,6 +923,15 @@ def handle_pr(
         target_state=target,
         dry_run=dry_run,
     )
+    current_base = str(((current.get("base") or {}).get("ref")) or "")
+    effective_base = ensure_v02_merge_base(
+        repo,
+        pr_number,
+        current_base=current_base,
+        category_label=category_label,
+        target_state=target,
+        dry_run=dry_run,
+    )
 
     is_assignable_scope = (len(touched_tasks) == 1) or (category_label == "task-fix")
     auto_assign_enabled = (category_label is not None) and (category_label in auto_assign_categories())
@@ -967,6 +1008,7 @@ def handle_pr(
         ai_bounce_blocked=ai_bounce_blocked,
         capacity_warning=capacity_warning,
         missing_evidence=missing_evidence,
+        base_ref=effective_base,
         dry_run=dry_run,
     )
 

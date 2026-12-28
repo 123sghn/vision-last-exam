@@ -32,7 +32,7 @@ permissions:
 
 concurrency:
   group: pr-queue-${{ github.event.inputs.pr_number || github.event.workflow_run.head_sha }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   route:
@@ -132,7 +132,7 @@ jobs:
             fi
             PR_NUM=$(jq -r '.pr_number // empty' "$CTX_FILE")
             PR_ACT=$(jq -r '.action // empty' "$CTX_FILE")
-            if [ "$PR_ACT" != "edited" ] || ! [[ "$PR_NUM" =~ ^[0-9]+$ ]]; then
+            if [[ "$PR_ACT" != "edited" && "$PR_ACT" != "ready_for_review" && "$PR_ACT" != "reopened" ]] || ! [[ "$PR_NUM" =~ ^[0-9]+$ ]]; then
               echo "PR Event Bridge action '$PR_ACT' does not trigger AI pre-screen."
               exit 0
             fi
