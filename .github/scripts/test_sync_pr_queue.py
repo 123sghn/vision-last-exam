@@ -942,6 +942,40 @@ class QueueWorkflowTests(unittest.TestCase):
         ]
         self.assertEqual(patches2, [])
 
+    def test_stale_ai_needs_fix_label_is_cleared_when_entering_reviewer_queue(self):
+        # 1. Active bounce keeps `ai:needs-fix` while in `waiting-on-author`.
+        active_bounce = {
+            "id": 201,
+            "user": {"login": "github-actions[bot]", "type": "Bot"},
+            "author_association": "NONE",
+            "body": f"<!-- vle-ai-prescreen-v1 -->\n<!-- vle-ai-prescreen-v1-bounce:{HEAD} -->\nNeeds fix",
+        }
+        m_hold = self.execute(
+            event="workflow_run",
+            initial_labels=("new-task", "ai:needs-fix"),
+            runs=[ci()],
+            comments=[active_bounce],
+        )
+        edits_hold, _ = self.assert_state(m_hold, "waiting-on-author", assigned=False)
+        self.assertFalse(any("--remove-label" in e and "ai:needs-fix" in e for e in edits_hold))
+
+        # 2. After author pushes a new commit (bounce SHA is stale), entering `waiting-on-reviewer`
+        #    automatically clears the stale `ai:needs-fix` label.
+        stale_bounce = {
+            "id": 202,
+            "user": {"login": "github-actions[bot]", "type": "Bot"},
+            "author_association": "NONE",
+            "body": f"<!-- vle-ai-prescreen-v1 -->\n<!-- vle-ai-prescreen-v1-bounce:{OLD_HEAD} -->\nOld bounce",
+        }
+        m_clear = self.execute(
+            event="workflow_run",
+            initial_labels=("new-task", "ai:needs-fix"),
+            runs=[ci()],
+            comments=[stale_bounce],
+        )
+        edits_clear, _ = self.assert_state(m_clear, "waiting-on-reviewer", assigned=True)
+        self.assertTrue(any("--remove-label" in e and "ai:needs-fix" in e for e in edits_clear))
+
 
 if __name__ == "__main__":
     unittest.main()

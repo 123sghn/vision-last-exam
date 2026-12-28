@@ -908,13 +908,17 @@ def handle_pr(
         else:
             target = "waiting-on-reviewer"
 
+    remove_extra = list(remove_cat)
+    if target in ("waiting-on-reviewer", "ready-to-merge") and "ai:needs-fix" in current_labels:
+        remove_extra.append("ai:needs-fix")
+
     set_queue_state(
         repo,
         pr_number,
         current_labels,
         target_state=target,
         add_extra=extra_labels,
-        remove_extra=remove_cat,
+        remove_extra=remove_extra,
         dry_run=dry_run,
     )
     sync_merge_assignees(
