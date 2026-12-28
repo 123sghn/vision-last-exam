@@ -793,6 +793,70 @@ class QueueWorkflowTests(unittest.TestCase):
         ]
         self.assertEqual(set(revs2), {"rev1", "rev2"})
 
+    def test_ai_prescreen_bounce_holds_current_head_until_reply_or_skip_label(self):
+        toml_staged = (
+            'reviewers_per_pr = 2\n'
+            'initial_reviewers_per_pr = 1\n'
+            'required_approvals = 2\n'
+            'auto_assign_categories = ["task-fix", "new-task"]\n'
+            'default = ["rev1", "rev2"]\n'
+        )
+        bounce_comment = {
+            "id": 101,
+            "user": {"login": "github-actions[bot]", "type": "Bot"},
+            "author_association": "NONE",
+            "body": f"<!-- vle-ai-prescreen-v1 -->\n<!-- vle-ai-prescreen-v1-bounce:{HEAD} -->\nPlease add xhigh failure log.",
+        }
+        # 1. Bounce comment on current HEAD holds PR in waiting-on-author with 0 reviewers.
+        m1 = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            comments=[bounce_comment],
+            reviewers_toml=toml_staged,
+        )
+        _, card1 = self.assert_state(m1, "waiting-on-author", assigned=False)
+        self.assertIn("AI pre-screen checklist posted above", card1)
+
+        # 2. Once author replies after bounce comment, anti-loop unblocks and assigns 1 primary reviewer.
+        author_reply = {
+            "id": 102,
+            "user": {"login": "author", "type": "User"},
+            "author_association": "FIRST_TIME_CONTRIBUTOR",
+            "body": "Added the xhigh failure details in the PR body.",
+        }
+        m2 = self.execute(
+            event="workflow_dispatch",
+            runs=[ci()],
+            queue=["waiting-on-author"],
+            comments=[bounce_comment, author_reply],
+            reviewers_toml=toml_staged,
+        )
+        self.assert_state(m2, "waiting-on-reviewer", assigned=True)
+
+        # 3. `skip-ai-prescreen` label also bypasses bounce immediately.
+        m3 = self.execute(
+            event="workflow_dispatch",
+            runs=[ci()],
+            initial_labels=("new-task", "skip-ai-prescreen"),
+            queue=["waiting-on-author"],
+            comments=[bounce_comment],
+            reviewers_toml=toml_staged,
+        )
+        self.assert_state(m3, "waiting-on-reviewer", assigned=True)
+
+        # 4. Stale bounce comment for OLD_HEAD never blocks a newer HEAD commit.
+        stale_bounce = dict(
+            bounce_comment,
+            body=f"<!-- vle-ai-prescreen-v1 -->\n<!-- vle-ai-prescreen-v1-bounce:{OLD_HEAD} -->\nOld checklist.",
+        )
+        m4 = self.execute(
+            event="workflow_run",
+            runs=[ci()],
+            comments=[stale_bounce],
+            reviewers_toml=toml_staged,
+        )
+        self.assert_state(m4, "waiting-on-reviewer", assigned=True)
+
 
 if __name__ == "__main__":
     unittest.main()

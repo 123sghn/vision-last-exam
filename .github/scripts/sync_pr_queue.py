@@ -27,6 +27,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 REVIEWERS_CONFIG = REPO_ROOT / ".github" / "reviewers.toml"
 REGISTRY_PATH = REPO_ROOT / "registry.json"
 STICKY_MARKER = "<!-- vle-pr-status -->"
+AI_BOUNCE_MARKER_PREFIX = "<!-- vle-ai-prescreen-v1-bounce:"
+AI_SKIP_LABEL = "skip-ai-prescreen"
 
 CANONICAL_LABELS = {
     "new-task": ("0E8A16", "Community contribution adding a new Harbor task"),
@@ -447,6 +449,44 @@ def missing_new_task_evidence(body: str) -> list[str]:
     return missing
 
 
+def ai_prescreen_bounce_active(
+    repo: str,
+    pr_number: int,
+    pr_author: str,
+    head_sha: str,
+    current_labels: set[str],
+) -> bool:
+    """Return True if an automated AI pre-screen bounce applies to this exact head SHA.
+
+    Anti-loop guarantee:
+    - Immediately bypassed if `skip-ai-prescreen` label is present.
+    - Matches ONLY a bot/collaborator comment bearing the exact current `head_sha`.
+    - Cleared automatically as soon as the PR author posts a follow-up reply comment
+      or pushes a new commit (changing `head_sha`).
+    """
+    if AI_SKIP_LABEL in current_labels or not head_sha:
+        return False
+    marker = f"{AI_BOUNCE_MARKER_PREFIX}{head_sha} -->"
+    comments = gh_api(f"repos/{repo}/issues/{pr_number}/comments?per_page=100", paginate=True) or []
+    bounce_idx: int | None = None
+    for idx, c in enumerate(comments):  # type: ignore[union-attr]
+        cuser = c.get("user") or {}
+        clogin = str(cuser.get("login") or "").lower()
+        ctype = str(cuser.get("type") or "")
+        assoc = str(c.get("author_association") or "").upper()
+        is_trusted = (clogin == "github-actions[bot]") or (ctype == "Bot") or (assoc in ELIGIBLE_ASSOCIATIONS)
+        if is_trusted and marker in str(c.get("body") or ""):
+            bounce_idx = idx
+    if bounce_idx is None:
+        return False
+    author_low = pr_author.lower()
+    for c in comments[bounce_idx + 1 :]:  # type: ignore[index]
+        clogin = str(((c.get("user") or {}).get("login")) or "").lower()
+        if clogin and clogin == author_low:
+            return False
+    return True
+
+
 def upsert_sticky_overview(
     repo: str,
     pr_number: int,
@@ -460,6 +500,7 @@ def upsert_sticky_overview(
     approval_count: int = 0,
     required_approvals: int = 1,
     staged_review: bool = False,
+    ai_bounce_blocked: bool = False,
     capacity_warning: str = "",
     missing_evidence: list[str] | None = None,
     dry_run: bool = False,
@@ -528,6 +569,10 @@ def upsert_sticky_overview(
                 "| **Pre-Screen Gate** | ❌ Missing PR evidence: "
                 + "; ".join(missing_evidence)
                 + " — edit the PR description above to auto-resume routing (no CI re-run needed) |"
+            )
+        elif ai_bounce_blocked:
+            lines.append(
+                "| **Pre-Screen Gate** | ⏸️ AI pre-screen checklist posted above — push an update or reply to route directly to a human reviewer |"
             )
         else:
             lines.append("| **Pre-Screen Gate** | ✅ PR evidence present (Solvability + Frontier failure) |")
@@ -703,6 +748,15 @@ def handle_pr(
         and verdict is None
         and not stale_reviewers
     )
+    ai_bounce_blocked = (
+        category_label == "new-task"
+        and ci_conclusion == "success"
+        and not evidence_blocked
+        and not requested_reviewers
+        and verdict is None
+        and not stale_reviewers
+        and ai_prescreen_bounce_active(repo, pr_number, pr_author, head_sha, current_labels)
+    )
     if ci_conclusion is None:
         target = "waiting-on-author" if verdict == "CHANGES_REQUESTED" else None
     elif ci_conclusion != "success":
@@ -715,7 +769,7 @@ def handle_pr(
             target = None if borderline else "ready-to-merge"
         elif verdict == "CHANGES_REQUESTED":
             target = "waiting-on-author"
-        elif evidence_blocked:
+        elif evidence_blocked or ai_bounce_blocked:
             target = "waiting-on-author"
         else:
             target = "waiting-on-reviewer"
@@ -808,6 +862,7 @@ def handle_pr(
         approval_count=approval_count,
         required_approvals=required_approvals,
         staged_review=(initial_reviewers_per_pr < reviewers_per_pr),
+        ai_bounce_blocked=ai_bounce_blocked,
         capacity_warning=capacity_warning,
         missing_evidence=missing_evidence,
         dry_run=dry_run,
