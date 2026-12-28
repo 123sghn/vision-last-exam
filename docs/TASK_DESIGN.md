@@ -98,6 +98,6 @@ Authors must state the closed inference chain in **3–4 sentences** in the PR d
 ### 4.3 Verifier Robustness
 
 - **Strict binary scoring `{0, 1}`:** Discrete, multi-item, bijection, and transcription tasks require exact all-items match (case/punctuation normalization may be explicitly declared for transcriptions, with exact word match). Continuous tasks use physically justified tolerances. Every rule in `tests/evaluate.py` must match `instruction.md` verbatim.
-- **Recommended robustness checks:**
-  1. **Crash-free malformed handling (required):** Missing files, empty files, invalid JSON, missing fields, wrong types, and `null`/`NaN`/`Inf` must exit `0` and write `reward = 0`.
-  2. **Edge-case hygiene (strongly recommended; advisory during pre-screen):** Exact bijection key-set checks, rejecting duplicate or whitespace-colliding JSON keys, and avoiding pre-threshold `round()` or float drift on exact inclusive (`<=` / `>=`) boundaries.
+- **Robustness requirements:**
+  1. **Crash-free malformed & strict JSON handling (required; verified automatically by CI on new tasks):** Missing files, empty files, invalid JSON, missing fields, wrong root/field types, `null`, non-standard `NaN`/`Infinity`/`-Infinity` constants (`parse_constant`), and duplicate JSON object keys (`object_pairs_hook`) must exit `0` and write `reward = 0`. *(Frozen `v0.1` tasks are exempted from duplicate-key CI enforcement unless explicitly hardened.)*
+  2. **Additional edge-case hygiene (strongly recommended; advisory during pre-screen):** Exact bijection key-set checks, rejecting whitespace-colliding JSON keys, and avoiding pre-threshold `round()` or float drift on exact inclusive (`<=` / `>=`) boundaries.

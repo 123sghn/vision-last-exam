@@ -976,6 +976,90 @@ class QueueWorkflowTests(unittest.TestCase):
         edits_clear, _ = self.assert_state(m_clear, "waiting-on-reviewer", assigned=True)
         self.assertTrue(any("--remove-label" in e and "ai:needs-fix" in e for e in edits_clear))
 
+    def test_placeholder_frontier_self_eval_or_pending_ai_disclosure_blocks_at_zero_cost(self):
+        # 1. Explicit "pending" frontier self-eval even when authoring/ is referenced -> held at $0.
+        pending_body = (
+            "## Summary\n"
+            "- **Solvability Reason:** Detailed geometric derivation in `authoring/README.md`.\n"
+            "- **Frontier Model Failure:** pending (will run GPT-6.3 Astra next week).\n"
+        )
+        m1 = self.execute(event="workflow_run", runs=[ci()], pr_body=pending_body)
+        _, card1 = self.assert_state(m1, "waiting-on-author", assigned=False)
+        self.assertIn("Frontier Model Self-Evaluation", card1)
+
+        # 2. Checked AI disclosure saying human review is pending -> held at $0.
+        pending_ai_body = (
+            "## Summary\n"
+            "- **Solvability Reason:** Detailed visual proof across frames 10-40.\n"
+            "- **Frontier Model Failure:** GPT-6.3 Astra high scored 0/1.\n"
+            "- [x] **AI usage disclosure:** Human review of prompt and disclosures is pending.\n"
+        )
+        m2 = self.execute(event="workflow_run", runs=[ci()], pr_body=pending_ai_body)
+        _, card2 = self.assert_state(m2, "waiting-on-author", assigned=False)
+        self.assertIn("AI Usage Disclosure", card2)
+
+        # 3. Completed self-eval mentioning "independent" must NOT false-positive.
+        good_body = (
+            "## Summary\n"
+            "- **Solvability Reason:** Independent measurements in `authoring/notes.md`.\n"
+            "- **Frontier Model Failure:** GPT-6.3 Astra xhigh scored 0/1 on an independent blind run.\n"
+            "- [x] **AI usage disclosure:** Human verified all outputs.\n"
+        )
+        m3 = self.execute(event="workflow_run", runs=[ci()], pr_body=good_body)
+        self.assert_state(m3, "waiting-on-reviewer", assigned=True)
+
+        # 4. Negated pending phrases must NOT false-positive.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("_spq_ph", ROOT / ".github" / "scripts" / "sync_pr_queue.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        negated_body = (
+            "## Summary\n"
+            "- **Solvability Reason:** Full proof in `authoring/notes.md`.\n"
+            "- **Frontier Model Self-Evaluation:** Frontier model scored 0/1, no pending items; self-eval: **not** `pending`.\n"
+            "- [x] **AI usage disclosure:** Human review not pending (all prompts verified).\n"
+            "## Notes\n"
+            "- TBD future follow-up benchmark ideas unrelated to this PR.\n"
+        )
+        self.assertEqual(mod.missing_new_task_evidence(negated_body), [])
+
+        # 5. Multiline frontier TBD/Pending bullets MUST be caught even with authoring/ link.
+        multiline_tbd = (
+            "## Summary\n"
+            "- **Solvability Reason:** See `authoring/notes.md`.\n"
+            "- **Frontier Model Self-Evaluation:**\n"
+            "  - `TBD`\n"
+        )
+        self.assertTrue(any("Frontier Model" in x for x in mod.missing_new_task_evidence(multiline_tbd)))
+
+        heading_pending = (
+            "## Solvability\nSee `authoring/notes.md`.\n"
+            "## Frontier Model Evaluation Status\n"
+            "- **Pending:** waiting for centralized run.\n"
+        )
+        self.assertTrue(any("Frontier Model" in x for x in mod.missing_new_task_evidence(heading_pending)))
+
+        # 6. Standalone "Human review pending" MUST be caught even with authoring/ link.
+        standalone_hr = (
+            "## Summary\n"
+            "- **Solvability Reason:** See `authoring/notes.md`.\n"
+            "- **Frontier Model Self-Evaluation:** GPT-6.3 Astra scored 0/1.\n"
+            "Human review pending\n"
+        )
+        self.assertTrue(any("AI Usage Disclosure" in x for x in mod.missing_new_task_evidence(standalone_hr)))
+
+        # 7. Combined Solvability/Frontier heading followed by "Harbor verification is pending in CI"
+        #    must NOT false-positive (matches live PR #172 / #192 layout).
+        harbor_pending_body = (
+            "### Solvability Reason & Frontier Failure\n"
+            "**Solvability Reason** — Clear geometric cues across all frames.\n\n"
+            "**Frontier Model Failure** — GPT-6.3 Astra xhigh scored 0/1 offline.\n\n"
+            "Local Docker access was unavailable. Harbor verification is pending in CI.\n"
+        )
+        self.assertEqual(mod.missing_new_task_evidence(harbor_pending_body), [])
+
 
 if __name__ == "__main__":
     unittest.main()

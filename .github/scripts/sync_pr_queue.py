@@ -544,15 +544,152 @@ def fetch_remote_task_toml(repo: str, head_sha: str, task_id: str) -> dict | Non
 
 
 def missing_new_task_evidence(body: str) -> list[str]:
-    """Catch truly blank / untouched PR templates at $0 before invoking AI pre-screen.
+    """Catch untouched PR templates and explicit placeholder/pending self-evals at $0.
 
     Semantic evaluation of Solvability Reason, GT provenance, and frontier self-eval
     (across BOTH the PR body and `authoring/` files) is handled by `scripts/ai_prescreen_pr.py`.
-    Pass immediately if the author wrote substantive non-template content or referenced `authoring/`.
     """
     cleaned = re.sub(r"<!--.*?-->", "", body or "", flags=re.S).strip()
     if not cleaned:
         return ["**PR description** (blank PR template; please summarize the task & Solvability Reason or link `authoring/` notes)"]
+
+    # Catch explicit affirmative placeholder / unfinished frontier self-eval or
+    # human-review claims even when the rest of the PR body or `authoring/` is
+    # populated, while ignoring negated statements ("no pending items", "not TBD").
+    placeholder_issues: list[str] = []
+    neg_prefix = r"(?<!\bno\s)(?<!\bnot\s)(?<!\bnone\s)(?<!\bnothing\s)(?<!\bwithout\s)(?<!\bzero\s)(?<!\bnon-)(?<!\bno longer\s)"
+    pending_tok = (
+        rf"{neg_prefix}\b(?:pending|outstanding|tbd|todo|to\s+be\s+run|"
+        r"not\s+yet\s+run|in\s+progress|will\s+run|unrun)\b"
+    )
+    pending_re = re.compile(pending_tok, re.I)
+
+    def _has_affirmative_pending(text: str) -> bool:
+        # Normalize markdown emphasis/backticks and collapse internal spaces so
+        # "**not** `pending`" or "`TBD`" are evaluated consistently.
+        norm = re.sub(r"[`*_~]+", "", text)
+        norm = re.sub(r"[ \t]+", " ", norm)
+        for m in pending_re.finditer(norm):
+            prefix = norm[max(0, m.start() - 32) : m.start()].lower()
+            if re.search(r"\b(?:no|not|none|nothing|without|zero|neither|no\s+longer|no\s+more)\s+(?:longer\s+|more\s+)?$", prefix):
+                continue
+            return True
+        return False
+
+    # 1. Extract bounded Frontier Self-Evaluation fields/sections (including indented
+    #    multiline continuations up to the next peer bullet/heading) AND scan standalone
+    #    lines explicitly naming frontier/flagship/self-eval/model failure.
+    #    Do NOT conflate combined headings (e.g. "### Solvability Reason & Frontier Failure")
+    #    with unrelated Harbor/CI status lines in the same section.
+    frontier_dedicated_heading_re = re.compile(
+        r"^#{1,6}\s+(?!.*(?:solvability|provenance|checklist|summary)).*(?:frontier|self[- ]?eval|flagship|model\s+failure).*$",
+        re.I,
+    )
+    frontier_field_re = re.compile(
+        r"^(?:-\s*(?:\[[ xX]?\]\s+)?|\*\*)\**[^*\n]*(?:frontier|self[- ]?eval|flagship|model\s+failure)[^*\n]*\*\*:?.*$",
+        re.I,
+    )
+    peer_boundary_re = re.compile(
+        r"^(?:#{1,6}\s+|-\s*\[[ xX]?\]\s+|-\s*\*\*[^*\n]+\*\*:?|\*\*[^*\n]+\*\*)",
+    )
+    non_frontier_ci_re = re.compile(
+        r"\b(?:harbor(?:\s+container)?\s+verification|ci\s+(?:check|run|verification)|docker\s+(?:build|verification))\b[^\n]{0,60}\bpending\b",
+        re.I,
+    )
+    frontier_inline_re = re.compile(
+        r"(?:frontier|self[- ]?eval|flagship|model\s+failure)",
+        re.I,
+    )
+    lines = cleaned.splitlines()
+    frontier_pending = False
+    i = 0
+    while i < len(lines):
+        raw_line = lines[i]
+        stripped = raw_line.strip()
+        if frontier_dedicated_heading_re.match(stripped):
+            block_lines = [stripped]
+            j = i + 1
+            while j < len(lines):
+                nxt = lines[j].strip()
+                if nxt and (nxt.startswith("#") or re.match(r"^-\s*\[[ xX]?\]\s+", nxt)):
+                    break
+                if nxt and not non_frontier_ci_re.search(nxt):
+                    block_lines.append(nxt)
+                j += 1
+            if _has_affirmative_pending("\n".join(block_lines)):
+                frontier_pending = True
+                break
+            i = j
+            continue
+        if frontier_field_re.match(stripped):
+            block_lines = [stripped]
+            j = i + 1
+            while j < len(lines):
+                nxt_raw = lines[j]
+                nxt = nxt_raw.strip()
+                if not nxt:
+                    break
+                if peer_boundary_re.match(nxt) or not nxt_raw[:1].isspace():
+                    break
+                block_lines.append(nxt)
+                j += 1
+            if _has_affirmative_pending("\n".join(block_lines)):
+                frontier_pending = True
+                break
+            i = j
+            continue
+        if (
+            frontier_inline_re.search(stripped)
+            and not non_frontier_ci_re.search(stripped)
+            and _has_affirmative_pending(stripped)
+        ):
+            frontier_pending = True
+            break
+        i += 1
+
+    if frontier_pending:
+        placeholder_issues.append(
+            "**Frontier Model Self-Evaluation** (currently marked `pending` / `TBD` / `outstanding`; please run >= 1 mainstream frontier model and record the concrete outcome before reviewer assignment)"
+        )
+
+    # 2. Catch explicit affirmative claims that human review of AI-assisted work
+    #    is still pending/incomplete (both inline under AI usage disclosure and standalone).
+    ai_disclosure_re = re.compile(
+        r"(?:ai\s+usage|ai\s+disclosure|human\s+review|human[- ]?verified)",
+        re.I,
+    )
+    human_review_incomplete_re = re.compile(
+        r"\b(?:human\s+review(?:\s+of\b[^\n]{0,60})?\s*(?::\s*|(?:is|remains|still)\s+)?(?:still\s+)?(?:pending|tbd|todo|incomplete|not\s+yet\s+(?:done|completed))|"
+        r"(?:review\s+(?:is|remains)\s+(?:still\s+)?pending)|"
+        r"(?:not\s+yet\s+(?:human[- ]?)?reviewed)|"
+        r"(?:unreviewed\s+by\s+(?:a\s+)?human))\b",
+        re.I,
+    )
+    ai_review_pending = False
+    for raw_ln in lines:
+        ln = re.sub(r"[`*_~]+", "", raw_ln.strip())
+        ln = re.sub(r"[ \t]+", " ", ln)
+        if not ln or not ai_disclosure_re.search(ln):
+            continue
+        for m in human_review_incomplete_re.finditer(ln):
+            span_txt = m.group(0).lower()
+            prefix = ln[max(0, m.start() - 24) : m.start()].lower()
+            if re.search(r"\b(?:no|not|none|nothing|no\s+longer)\s+$", prefix):
+                continue
+            if re.search(r"\b(?:no|not|none|no\s+longer)\s+(?:pending|incomplete|unreviewed)\b", span_txt):
+                continue
+            ai_review_pending = True
+            break
+        if ai_review_pending:
+            break
+
+    if ai_review_pending:
+        placeholder_issues.append(
+            "**AI Usage Disclosure** (marked as human review still pending; please complete human verification of prompt, solvability, and disclosures before reviewer assignment)"
+        )
+    if placeholder_issues:
+        return placeholder_issues
+
     if "authoring/" in cleaned.lower():
         return []
 

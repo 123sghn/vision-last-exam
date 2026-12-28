@@ -56,8 +56,8 @@ Read `task.toml`, `instruction.md`, `environment/Dockerfile`, `solution/solve.sh
 2. **Instruction <-> Verifier alignment:** Every JSON key, type, unit, coordinate frame, completeness/bijection rule, and tolerance enforced in `tests/evaluate.py` must match `instruction.md` verbatim, with synthetic placeholders (never real GT values) in prompt examples.
 3. **Strict binary `{0, 1}` & verifier robustness:**
    - Must write `reward.txt` (`0` or `1`, never `reward.json`).
-   - **Blocking — crash-free malformed handling:** Missing/empty files, bad JSON, missing fields, wrong types, and `null`/`NaN`/`Inf` exit `0` with `reward = 0`.
-   - **Advisory recommendations (do not block approval alone unless causing real scoring failure):** Bijection exact key-set completeness, duplicate / whitespace-colliding JSON key rejection, and avoiding pre-threshold `round()` float drift on inclusive boundaries.
+   - **Blocking — crash-free malformed & strict JSON handling (verified by CI on new tasks):** Missing/empty files, bad JSON, missing fields, wrong types, `null`/`NaN`/`Infinity`, and duplicate JSON keys (new tasks; frozen `v0.1` exempted unless hardened) must exit `0` with `reward = 0`.
+   - **Advisory recommendations (do not block approval alone unless causing real scoring failure):** Bijection exact key-set completeness, whitespace-colliding JSON key rejection, and avoiding pre-threshold `round()` float drift on inclusive boundaries.
 
 ## Step 4: Mode-Specific Audit
 

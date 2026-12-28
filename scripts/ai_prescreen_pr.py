@@ -235,11 +235,7 @@ def check_apply_eligibility(
 
 def should_auto_close_reject(verdict: dict) -> bool:
     """Only auto-close high-confidence Reject verdicts backed by at least one substantive defect."""
-    if select_ai_tier_label(verdict) != "ai:reject":
-        return False
-    fixes = [x for x in (verdict.get("actionable_fixes") or []) if isinstance(x, dict)]
-    codes = {str(x.get("code") or "").strip() for x in fixes}
-    return bool(codes & SUBSTANTIVE_REJECT_CODES)
+    return select_ai_tier_label(verdict) == "ai:reject"
 
 
 def extract_usage_summary(verdict: dict) -> dict | None:
@@ -394,9 +390,12 @@ def select_ai_tier_label(verdict: dict) -> str:
     tier = str(verdict.get("provisional_tier") or "").strip().lower()
     conf = str(verdict.get("confidence") or "").strip().lower()
     fixes = [x for x in (verdict.get("actionable_fixes") or []) if isinstance(x, dict)]
+    codes = {str(x.get("code") or "").strip() for x in fixes}
 
     if tier == "reject":
-        if conf == "high" and fixes:
+        # Keep `ai:reject` strictly aligned with auto-close eligibility so an
+        # open PR never carries a label whose description states it was closed.
+        if conf == "high" and bool(codes & SUBSTANTIVE_REJECT_CODES):
             return "ai:reject"
         return "ai:needs-fix" if fixes else "ai:borderline"
     if tier == "strong accept":
@@ -638,6 +637,7 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
     head_sha = (pr.get("head") or {}).get("sha") or ""
     files = gh_api_json(f"repos/{repo}/pulls/{pr_number}/files?per_page=100", env, paginate=True) or []
     filenames = [f["filename"] for f in files]  # type: ignore[index]
+    active_filenames = [f["filename"] for f in files if f.get("status") != "removed"]  # type: ignore[index]
     touched_tasks = sorted({fn.split("/")[1] for fn in filenames if fn.startswith("tasks/") and len(fn.split("/")) >= 3})
     task_id = touched_tasks[0] if len(touched_tasks) == 1 else ""
 
@@ -693,8 +693,36 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
                 if txt:
                     file_texts[path] = txt
 
+        # Expose complete authoring/ file manifest (excluding deleted files) so
+        # rubric Gate 3 can verify whether simulation/synthetic tasks ship
+        # reproducible generation scripts without false positives on truncation.
+        script_exts = {".py", ".sh", ".ipynb", ".m", ".jl", ".r", ".cpp", ".c", ".js", ".ts", ".blend"}
+        all_authoring_files = sorted(
+            (
+                fn[len(f"{base_prefix}authoring/"):]
+                for fn in active_filenames
+                if fn.startswith(f"{base_prefix}authoring/")
+            ),
+            key=lambda rel: (0 if Path(rel).suffix.lower() in script_exts else 1, rel),
+        )
+        if all_authoring_files:
+            if len(all_authoring_files) <= 15:
+                listed_auth = ", ".join(all_authoring_files)
+                completeness = "complete"
+            else:
+                listed_auth = (
+                    ", ".join(all_authoring_files[:15])
+                    + f", ... (+{len(all_authoring_files) - 15} more)"
+                )
+                completeness = "truncated; do not bounce for missing_simulation_repro_script solely from this truncated list"
+            media_notes.append(
+                f"Authoring directory files ({len(all_authoring_files)}, {completeness}): {listed_auth}"
+            )
+        else:
+            media_notes.append("Authoring directory files (0, complete): none")
+
         # Optional 3x3 contact sheet or sample image from PR assets
-        asset_files = [fn for fn in filenames if fn.startswith(f"{base_prefix}environment/assets/")]
+        asset_files = [fn for fn in active_filenames if fn.startswith(f"{base_prefix}environment/assets/")]
         media_notes.append(f"Git-committed asset files ({len(asset_files)}): {', '.join(Path(x).name for x in asset_files[:10])}")
         if include_media and asset_files:
             ffmpeg = shutil.which("ffmpeg")

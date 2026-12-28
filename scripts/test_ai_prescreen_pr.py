@@ -200,10 +200,21 @@ class AiPrescreenTests(unittest.TestCase):
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Strong Accept", "confidence": "high", "actionable_fixes": []}), "ai:strong-accept")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Strong Accept", "confidence": "high", "actionable_fixes": fix}), "ai:needs-fix")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Borderline", "confidence": "medium", "actionable_fixes": []}), "ai:borderline")
-        # Reject requires BOTH confidence=high AND concrete actionable_fixes
+        # Reject requires BOTH confidence=high AND concrete substantive actionable_fixes
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": fix}), "ai:needs-fix")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": []}), "ai:borderline")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": fix}), "ai:reject")
+        # Bounce-only codes (e.g., missing_simulation_repro_script or suspected_visual_info_loss)
+        # must NEVER get `ai:reject` or auto-close even if tier="Reject" + confidence="high".
+        sim_only = [{"code": "missing_simulation_repro_script", "rule_ref": "§3.1", "issue": "x", "how_to_fix": "y"}]
+        vis_only = [{"code": "suspected_visual_info_loss", "rule_ref": "§3.1", "issue": "x", "how_to_fix": "y"}]
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only}), "ai:needs-fix")
+        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only}))
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": vis_only}), "ai:needs-fix")
+        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": vis_only}))
+        # Mixed substantive + non-substantive still qualifies for ai:reject + auto-close.
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only + fix}), "ai:reject")
+        self.assertTrue(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only + fix}))
 
     def test_auto_close_only_triggers_for_high_confidence_substantive_reject(self):
         substantive = [{"code": "shortcut_or_high_random_baseline", "rule_ref": "§4.1", "issue": "Blind text scores 1.0", "how_to_fix": "Remove shortcut"}]
@@ -381,6 +392,61 @@ class AiPrescreenTests(unittest.TestCase):
         self.assertIn("**Frontier Model Failure:**", bundle["body"])
         self.assertIn("**AI usage disclosure:**", bundle["body"])
         self.assertIn("...[truncated ", bundle["body"])
+        self.assertTrue(any("Authoring directory files (0, complete): none" in n for n in bundle["media_notes"]))
+
+    def test_collect_pr_bundle_lists_authoring_scripts_in_media_notes(self):
+        pr_obj = {
+            "number": 302,
+            "title": "[Task] phys-sim-001: Sim",
+            "user": {"login": "bob"},
+            "html_url": "https://example.invalid/pr/302",
+            "head": {"sha": "f" * 40},
+            "labels": [{"name": "new-task"}],
+            "body": "Simulated scene.",
+        }
+        files = [
+            {"filename": "tasks/phys-sim-001/task.toml", "status": "added"},
+            {"filename": "tasks/phys-sim-001/authoring/notes.md", "status": "added"},
+            {"filename": "tasks/phys-sim-001/authoring/sim/generate_scene.py", "status": "added"},
+            {"filename": "tasks/phys-sim-001/authoring/deleted_old.py", "status": "removed"},
+        ]
+
+        def fake_api(endpoint, env, paginate=False, method="GET", payload=None):
+            if endpoint.endswith("/pulls/302"):
+                return pr_obj
+            if endpoint.endswith("/files?per_page=100"):
+                return files
+            if endpoint.endswith("/reviews?per_page=100"):
+                return []
+            return {"content": base64.b64encode(b"ok\n").decode("ascii")}
+
+        with patch.object(ap, "gh_api_json", side_effect=fake_api):
+            bundle = ap.collect_pr_bundle("o/r", 302, {}, include_media=False)
+
+        auth_notes = [n for n in bundle["media_notes"] if n.startswith("Authoring directory files (2, complete):")]
+        self.assertEqual(len(auth_notes), 1, bundle["media_notes"])
+        self.assertIn("sim/generate_scene.py", auth_notes[0])
+        self.assertIn("notes.md", auth_notes[0])
+        self.assertNotIn("deleted_old.py", auth_notes[0])
+        self.assertLess(auth_notes[0].index("sim/generate_scene.py"), auth_notes[0].index("notes.md"))
+
+        # Manifest with >15 files marks itself truncated so rubric Gate 3 does not false-bounce.
+        many_files = [{"filename": f"tasks/phys-sim-001/authoring/data_{i:02d}.csv", "status": "added"} for i in range(18)]
+        def fake_api_many(endpoint, env, paginate=False, method="GET", payload=None):
+            if endpoint.endswith("/pulls/302"):
+                return pr_obj
+            if endpoint.endswith("/files?per_page=100"):
+                return many_files
+            if endpoint.endswith("/reviews?per_page=100"):
+                return []
+            return {"content": base64.b64encode(b"ok\n").decode("ascii")}
+
+        with patch.object(ap, "gh_api_json", side_effect=fake_api_many):
+            bundle_many = ap.collect_pr_bundle("o/r", 302, {}, include_media=False)
+        self.assertTrue(
+            any("Authoring directory files (18, truncated" in n and "+3 more" in n for n in bundle_many["media_notes"]),
+            bundle_many["media_notes"],
+        )
 
     def test_run_blind_probe_truncates_prompt_and_response_line_safely(self):
         long_instr = (
