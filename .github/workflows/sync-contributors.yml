@@ -1,0 +1,56 @@
+name: sync-contributors
+
+on:
+  push:
+    branches:
+      - main
+      - v0.2
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-contributors
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync README Open-Source Contributors
+    runs-on: ubuntu-latest
+    if: github.actor != 'github-actions[bot]'
+    steps:
+      - name: Checkout main (sparse, READMEs + script only)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            README.md
+            README_zh.md
+            .github/scripts/sync_contributors.py
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Update Open-Source Contributors in README.md and README_zh.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/sync_contributors.py
+
+      - name: Commit & push if changed
+        run: |
+          if git diff --quiet -- README.md README_zh.md; then
+            echo "No contributor changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md README_zh.md
+          git commit -m "chore(readme): sync Open-Source Contributors [skip ci]"
+          git pull --rebase origin main
+          git push origin main
