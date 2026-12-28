@@ -91,6 +91,7 @@ jobs:
           python3 .github/scripts/test_review_digest.py
           python3 .github/scripts/test_triage_issue.py
           python3 .github/scripts/test_sync_contributors.py
+          python3 .github/scripts/test_sync_v02_issues.py
           python3 scripts/check_stats.py --verify-frozen
 
       - name: Run full registry & corpus check
