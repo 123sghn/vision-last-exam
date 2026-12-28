@@ -40,7 +40,8 @@ import prescreen_media as pm  # noqa: E402
 
 VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
-MAX_TEXT_CHARS = 9000
+MAX_TEXT_CHARS = 6000
+MAX_AUTHORING_CHARS = 3500
 MAX_MEDIA_DOWNLOAD_BYTES = 25 * 1024 * 1024
 PRESCREEN_MARKER = "<!-- vle-ai-prescreen-v1 -->"
 BOUNCE_MARKER_PREFIX = "<!-- vle-ai-prescreen-v1-bounce:"
@@ -531,17 +532,23 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
         authoring_candidates = [
             fn for fn in filenames
             if fn.startswith(f"{base_prefix}authoring/")
-            and Path(fn).suffix.lower() in {".md", ".txt", ".json", ".log", ".yaml", ".yml", ".py"}
+            and Path(fn).suffix.lower() in {".md", ".txt", ".json", ".log", ".yaml", ".yml"}
+            and not any(skip in Path(fn).name.lower() for skip in ("manifest", "answer", "oracle", "trace"))
         ]
-        # Prioritize provenance and frontier-eval evidence files so xhigh logs are not truncated away.
-        priority_tokens = ("provenance", "xhigh", "blind", "baseline", "eval", "opus", "astra", "report")
+        # Prioritize concise provenance and frontier-eval summary files while keeping prompt tokens lean.
+        priority_tokens = ("provenance", "readme", "xhigh", "blind", "baseline", "eval", "report")
         authoring_files = sorted(
             authoring_candidates,
             key=lambda fn: (0 if any(tok in fn.lower() for tok in priority_tokens) else 1, fn),
-        )[:8]
-        for path in key_files + authoring_files:
+        )[:4]
+        for path in key_files:
             if path in filenames:
-                txt = fetch_github_file_text(repo, path, head_sha, env)
+                txt = fetch_github_file_text(repo, path, head_sha, env, max_chars=MAX_TEXT_CHARS)
+                if txt:
+                    file_texts[path] = txt
+        for path in authoring_files:
+            if path in filenames:
+                txt = fetch_github_file_text(repo, path, head_sha, env, max_chars=MAX_AUTHORING_CHARS)
                 if txt:
                     file_texts[path] = txt
 
@@ -631,6 +638,7 @@ def call_openai_chat(
     messages: list[dict],
     env: dict[str, str],
     json_mode: bool = True,
+    reasoning_effort: str = "low",
 ) -> dict:
     url = base_url.rstrip("/")
     if not url.endswith("/chat/completions"):
@@ -692,17 +700,28 @@ def call_openai_chat(
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     if is_reasoning:
-        body["max_completion_tokens"] = 4096
+        body["max_completion_tokens"] = 2500
+        eff = (reasoning_effort or "").strip().lower()
+        if eff in {"low", "medium", "high"}:
+            body["reasoning_effort"] = eff
     else:
         body["temperature"] = 0.1
-        body["max_tokens"] = 2500
+        body["max_tokens"] = 2000
 
     resp, resp_hdrs = _post(body)
-    if "error" in resp and json_mode:
-        body.pop("response_format", None)
+    if "error" in resp:
+        retried = False
+        if "reasoning_effort" in body and "reasoning_effort" in str(resp["error"]).lower():
+            body.pop("reasoning_effort", None)
+            retried = True
+        if json_mode and "response_format" in body:
+            body.pop("response_format", None)
+            retried = True
         if "max_completion_tokens" in body and "max_completion_tokens" in str(resp["error"]):
             body["max_tokens"] = body.pop("max_completion_tokens")
-        resp, resp_hdrs = _post(body)
+            retried = True
+        if retried:
+            resp, resp_hdrs = _post(body)
     if "error" in resp:
         raise RuntimeError(f"API error ({model}): {resp['error']}")
     content = resp["choices"][0]["message"]["content"]
@@ -754,6 +773,7 @@ def run_five_pillar_review(
     review_model: str,
     env: dict[str, str],
     legacy_gt_advisory: bool = False,
+    reasoning_effort: str = "low",
 ) -> dict:
     parts = [
         f"# Pull Request #{bundle['number']}: {bundle['title']}",
@@ -810,6 +830,7 @@ def run_five_pillar_review(
         [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_content}],
         env,
         json_mode=True,
+        reasoning_effort=reasoning_effort,
     )
     parsed = json.loads(res["content"])
     parsed["_usage"] = res["usage"]
@@ -837,6 +858,7 @@ def main() -> int:
     ap.add_argument("--ci-head-ref", default="", help="Fork branch name for --ci-head-sha lookup")
     ap.add_argument("--blind-model", default=os.environ.get("VLE_BLIND_MODEL", "gpt-4o-mini"))
     ap.add_argument("--review-model", default=os.environ.get("VLE_REVIEW_MODEL", "gpt-4o"))
+    ap.add_argument("--reasoning-effort", default=os.environ.get("VLE_REASONING_EFFORT", "low"))
     ap.add_argument("--base-url", default=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"))
     ap.add_argument("--skip-blind", action="store_true", help="Skip blind text-only probe")
     ap.add_argument("--no-media", action="store_true", help="Skip downloading media / 3x3 sheet")
@@ -901,6 +923,7 @@ def main() -> int:
             args.review_model,
             env,
             legacy_gt_advisory=args.legacy_gt_advisory,
+            reasoning_effort=args.reasoning_effort,
         )
         bounced = False
         if args.apply:
