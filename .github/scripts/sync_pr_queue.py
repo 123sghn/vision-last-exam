@@ -675,7 +675,7 @@ def upsert_sticky_overview(
                 "| **Pre-Screen Gate** | ⏸️ AI pre-screen checklist posted above — push an update or reply to route directly to a human reviewer |"
             )
         else:
-            lines.append("| **Pre-Screen Gate** | ✅ PR evidence present (Solvability + Frontier failure) |")
+            lines.append("| **Pre-Screen Gate** | ✅ PR evidence present (Solvability + Frontier self-eval) |")
 
     lines.extend(
         [
