@@ -470,6 +470,14 @@ def call_openai_chat(
     def _post(payload: dict) -> tuple[dict, dict[str, str]]:
         with tempfile.NamedTemporaryFile("w+", suffix=".hdr", delete=False) as hf:
             hdr_path = hf.name
+        with tempfile.NamedTemporaryFile("w+", suffix=".cfg", delete=False) as cf:
+            cfg_path = cf.name
+            os.chmod(cfg_path, 0o600)
+            safe_url = url.replace("\\", "\\\\").replace('"', '\\"')
+            safe_key = api_key.replace("\\", "\\\\").replace('"', '\\"')
+            cf.write(f'url = "{safe_url}"\n')
+            cf.write(f'header = "Authorization: Bearer {safe_key}"\n')
+            cf.write('header = "Content-Type: application/json"\n')
         try:
             proc = subprocess.run(
                 [
@@ -481,11 +489,8 @@ def call_openai_chat(
                     hdr_path,
                     "-X",
                     "POST",
-                    url,
-                    "-H",
-                    f"Authorization: Bearer {api_key}",
-                    "-H",
-                    "Content-Type: application/json",
+                    "-K",
+                    cfg_path,
                     "--data-binary",
                     "@-",
                 ],
@@ -493,8 +498,9 @@ def call_openai_chat(
                 text=True,
                 capture_output=True,
                 env=env,
-                check=True,
             )
+            if proc.returncode != 0:
+                raise RuntimeError(f"LLM gateway request failed (curl exit {proc.returncode})")
             hdrs: dict[str, str] = {}
             for ln in Path(hdr_path).read_text(encoding="utf-8", errors="ignore").splitlines():
                 if ":" in ln:
@@ -502,10 +508,11 @@ def call_openai_chat(
                     hdrs[k.strip().lower()] = v.strip()
             return json.loads(proc.stdout), hdrs
         finally:
-            try:
-                os.unlink(hdr_path)
-            except OSError:
-                pass
+            for p in (hdr_path, cfg_path):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
 
     body: dict = {"model": model, "messages": messages}
     if json_mode:

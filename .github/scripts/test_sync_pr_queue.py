@@ -464,7 +464,7 @@ class QueueWorkflowTests(unittest.TestCase):
         reg = {"releases": {"v0.1": {"tasks": {TASK: {"git_tree": "1234567"}}}}}
         m_fix = self.execute(event="workflow_run", initial_labels=(), registry_obj=reg, runs=[ci()])
         _, card_fix = self.assert_state(m_fix, "waiting-on-reviewer", assigned=True)
-        self.assertIn("| **Merge Target** | `main`", card_fix)
+        self.assertIn("| **Merge Target** | `v0.2`", card_fix)
 
 
     def test_hold_borderline_added_before_write_prevents_merge_routing(self):

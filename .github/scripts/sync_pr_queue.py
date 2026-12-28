@@ -560,9 +560,7 @@ def upsert_sticky_overview(
     else:
         lines.append(f"| **Touched Tasks ({len(touched_tasks)})** | `{', '.join(touched_tasks)}` ⚠️ (1 PR = 1 Task required) |")
 
-    if category_label == "task-fix":
-        lines.append("| **Merge Target** | `main` (`v0.1.x` frozen-baseline repair) |")
-    elif category_label == "new-task":
+    if category_label in {"task-fix", "new-task"}:
         lines.append("| **Merge Target** | `v0.2` (switch PR base to `v0.2` before merge) |")
         if missing_evidence:
             lines.append(
