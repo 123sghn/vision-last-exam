@@ -142,6 +142,16 @@ class AiPrescreenTests(unittest.TestCase):
             out = ap.run_blind_probe(bundle, "k", "https://example.invalid/v1", "gpt-4o-mini", {})
             self.assertIn("skipped due to model error", out)
 
+    def test_select_ai_tier_label_guards_reject_strictly(self):
+        fix = [{"code": "shortcut_or_high_random_baseline", "rule_ref": "§4.1", "issue": "x", "how_to_fix": "y"}]
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Strong Accept", "confidence": "high", "actionable_fixes": []}), "ai:strong-accept")
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Strong Accept", "confidence": "high", "actionable_fixes": fix}), "ai:needs-fix")
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Borderline", "confidence": "medium", "actionable_fixes": []}), "ai:borderline")
+        # Reject requires BOTH confidence=high AND concrete actionable_fixes
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": fix}), "ai:needs-fix")
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": []}), "ai:borderline")
+        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": fix}), "ai:reject")
+
 
 if __name__ == "__main__":
     unittest.main()

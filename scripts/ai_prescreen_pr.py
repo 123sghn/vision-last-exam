@@ -45,6 +45,12 @@ MAX_MEDIA_DOWNLOAD_BYTES = 25 * 1024 * 1024
 PRESCREEN_MARKER = "<!-- vle-ai-prescreen-v1 -->"
 BOUNCE_MARKER_PREFIX = "<!-- vle-ai-prescreen-v1-bounce:"
 SKIP_LABEL = "skip-ai-prescreen"
+AI_TIER_LABELS: dict[str, tuple[str, str]] = {
+    "ai:strong-accept": ("0E8A16", "AI pre-screen tentative signal: Strong Accept (advisory; human reviewers decide)"),
+    "ai:borderline": ("FBCA04", "AI pre-screen tentative signal: Borderline (advisory; separate from human v0.2-borderline)"),
+    "ai:needs-fix": ("D93F0B", "AI pre-screen tentative signal: Needs Fix (initial checklist posted)"),
+    "ai:reject": ("B60205", "AI pre-screen high-confidence red flag: likely Reject (never auto-closes; human decides)"),
+}
 
 
 def clean_env() -> dict[str, str]:
@@ -245,12 +251,79 @@ def render_prescreen_comment(bundle: dict, verdict: dict) -> tuple[str, bool]:
     return "\n".join(lines).strip() + "\n", is_bounce
 
 
+def select_ai_tier_label(verdict: dict) -> str:
+    """Map AI verdict to an advisory `ai:*` label with a strict guard on `ai:reject`."""
+    tier = str(verdict.get("provisional_tier") or "").strip().lower()
+    conf = str(verdict.get("confidence") or "").strip().lower()
+    fixes = [x for x in (verdict.get("actionable_fixes") or []) if isinstance(x, dict)]
+
+    if tier == "reject":
+        if conf == "high" and fixes:
+            return "ai:reject"
+        return "ai:needs-fix" if fixes else "ai:borderline"
+    if tier == "strong accept":
+        return "ai:strong-accept" if not fixes else "ai:needs-fix"
+    if tier == "borderline":
+        return "ai:borderline" if not fixes else "ai:needs-fix"
+    return "ai:needs-fix" if fixes else "ai:borderline"
+
+
+def sync_ai_tier_label(
+    repo: str,
+    pr_number: int,
+    target_label: str,
+    current_labels: list[str],
+    env: dict[str, str],
+    dry_run: bool = False,
+) -> None:
+    """Apply exactly one advisory `ai:*` label without touching human queue/curation labels."""
+    if target_label not in AI_TIER_LABELS:
+        return
+    if dry_run:
+        print(f"PR #{pr_number}: [dry-run] would set label '{target_label}'", file=sys.stderr)
+        return
+    color, desc = AI_TIER_LABELS[target_label]
+    try:
+        gh_api_json(
+            f"repos/{repo}/labels",
+            env,
+            method="POST",
+            payload={"name": target_label, "color": color, "description": desc},
+        )
+    except Exception:
+        pass  # label already exists or non-admin token without label-create scope
+
+    from urllib.parse import quote
+
+    for old in current_labels:
+        if old in AI_TIER_LABELS and old != target_label:
+            try:
+                gh_api_json(
+                    f"repos/{repo}/issues/{pr_number}/labels/{quote(old, safe='')}",
+                    env,
+                    method="DELETE",
+                )
+            except Exception:
+                pass
+    if target_label not in current_labels:
+        try:
+            gh_api_json(
+                f"repos/{repo}/issues/{pr_number}/labels",
+                env,
+                method="POST",
+                payload={"labels": [target_label]},
+            )
+        except Exception as exc:
+            print(f"::warning::PR #{pr_number}: failed to add label '{target_label}': {exc}", file=sys.stderr)
+
+
 def apply_prescreen_result(repo: str, bundle: dict, verdict: dict, env: dict[str, str], dry_run: bool = False) -> bool:
-    """Post the pre-screen comment and return whether the PR was bounced."""
+    """Post the pre-screen comment, sync the advisory `ai:*` tier label, and return whether bounced."""
     body, is_bounce = render_prescreen_comment(bundle, verdict)
     pr_num = bundle["number"]
+    tier_label = select_ai_tier_label(verdict)
     action = "BOUNCE" if is_bounce else "PASS"
-    print(f"PR #{pr_num}: AI pre-screen -> {action}", file=sys.stderr)
+    print(f"PR #{pr_num}: AI pre-screen -> {action} (label={tier_label})", file=sys.stderr)
     if not dry_run:
         gh_api_json(
             f"repos/{repo}/issues/{pr_num}/comments",
@@ -258,6 +331,7 @@ def apply_prescreen_result(repo: str, bundle: dict, verdict: dict, env: dict[str
             method="POST",
             payload={"body": body},
         )
+    sync_ai_tier_label(repo, pr_num, tier_label, list(bundle.get("labels") or []), env, dry_run=dry_run)
     return is_bounce
 
 
