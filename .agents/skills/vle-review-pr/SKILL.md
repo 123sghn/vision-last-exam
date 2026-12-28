@@ -41,7 +41,7 @@ python3 scripts/validate_tasks.py "tasks/<task-id>"
 # Zero-API pre-screen (prompt leak, label periodicity, motion score & first+last-frame 3x3 contact sheet):
 python3 scripts/prescreen_media.py "tasks/<task-id>"
 # Optional GPT API 5-pillar pre-screen (requires OPENAI_API_KEY; follows references/prescreen_rubric.md):
-# python3 scripts/ai_prescreen_pr.py --pr <PR_NUMBER> --mode shadow
+# python3 scripts/ai_prescreen_pr.py --prs <PR_NUMBER> --dry-run
 # For batched multi-task `task-fix` PRs, run the full diff gate instead:
 python3 scripts/validate_tasks.py --pr-base origin/main
 ```

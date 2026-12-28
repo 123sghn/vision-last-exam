@@ -42,6 +42,9 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
 MAX_TEXT_CHARS = 9000
 MAX_MEDIA_DOWNLOAD_BYTES = 25 * 1024 * 1024
+PRESCREEN_MARKER = "<!-- vle-ai-prescreen-v1 -->"
+BOUNCE_MARKER_PREFIX = "<!-- vle-ai-prescreen-v1-bounce:"
+SKIP_LABEL = "skip-ai-prescreen"
 
 
 def clean_env() -> dict[str, str]:
@@ -54,13 +57,23 @@ def clean_env() -> dict[str, str]:
     return env
 
 
-def gh_api_json(endpoint: str, env: dict[str, str], paginate: bool = False) -> object:
-    cmd = ["gh", "api", endpoint]
+def gh_api_json(
+    endpoint: str,
+    env: dict[str, str],
+    paginate: bool = False,
+    method: str = "GET",
+    payload: dict | None = None,
+) -> object:
+    cmd = ["gh", "api", endpoint, "--method", method]
     if paginate:
         cmd.extend(["--paginate", "--slurp"])
+    stdin_text = None
+    if payload is not None:
+        cmd.extend(["--input", "-"])
+        stdin_text = json.dumps(payload)
     for attempt in range(3):
         try:
-            out = subprocess.check_output(cmd, env=env, text=True)
+            out = subprocess.check_output(cmd, env=env, input=stdin_text, text=True)
             break
         except subprocess.CalledProcessError:
             if attempt == 2:
@@ -70,6 +83,182 @@ def gh_api_json(endpoint: str, env: dict[str, str], paginate: bool = False) -> o
     if paginate and isinstance(data, list) and all(isinstance(p, list) for p in data):
         return [x for p in data for x in p]
     return data
+
+
+def load_frozen_v01_ids() -> set[str]:
+    if not REGISTRY_PATH.is_file():
+        return set()
+    try:
+        reg = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        return set(reg.get("releases", {}).get("v0.1", {}).get("tasks", {}).keys())
+    except Exception:
+        return set()
+
+
+def lookup_unique_open_pr(repo: str, sha: str, head_repo: str, head_ref: str, env: dict[str, str]) -> int | None:
+    if not sha or not head_repo or not head_ref or "/" not in head_repo:
+        return None
+    from urllib.parse import quote
+
+    owner = head_repo.split("/", 1)[0]
+    head_query = quote(f"{owner}:{head_ref}", safe="")
+    prs = gh_api_json(f"repos/{repo}/pulls?state=open&head={head_query}&per_page=100", env, paginate=True) or []
+    if not isinstance(prs, list):
+        return None
+    matches = [
+        int(p["number"])
+        for p in prs
+        if p.get("state") == "open"
+        and (p.get("head") or {}).get("sha") == sha
+        and ((p.get("head") or {}).get("repo") or {}).get("full_name") == head_repo
+        and (p.get("head") or {}).get("ref") == head_ref
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def check_apply_eligibility(
+    repo: str,
+    pr_number: int,
+    env: dict[str, str],
+    *,
+    force: bool = False,
+) -> tuple[bool, str]:
+    """Return (eligible, reason) before spending LLM tokens on an automated --apply run."""
+    pr = gh_api_json(f"repos/{repo}/pulls/{pr_number}", env)
+    if not isinstance(pr, dict) or pr.get("state") != "open":
+        return False, "PR is not open"
+    if pr.get("draft"):
+        return False, "PR is a draft"
+    labels = {str(lbl.get("name") or "") for lbl in (pr.get("labels") or [])}
+    if "design-todo" in labels:
+        return False, "PR has design-todo hold"
+    if not force and SKIP_LABEL in labels:
+        return False, f"PR has {SKIP_LABEL} label"
+
+    files = gh_api_json(f"repos/{repo}/pulls/{pr_number}/files?per_page=100", env, paginate=True) or []
+    filenames = [f["filename"] for f in files if isinstance(f, dict) and f.get("filename")]  # type: ignore[union-attr]
+    touched_tasks = sorted({fn.split("/")[1] for fn in filenames if fn.startswith("tasks/") and len(fn.split("/")) >= 3})
+    outside_task_files = [fn for fn in filenames if not (fn.startswith("tasks/") and len(fn.split("/")) >= 3)]
+    if len(touched_tasks) != 1 or outside_task_files:
+        return False, "not a single-task PR"
+    if touched_tasks[0] in load_frozen_v01_ids():
+        return False, "existing frozen v0.1 task-fix PR"
+
+    if not force:
+        if pr.get("requested_reviewers"):
+            return False, "already has requested reviewers"
+        reviews = gh_api_json(f"repos/{repo}/pulls/{pr_number}/reviews?per_page=100", env, paginate=True) or []
+        author_low = str((pr.get("user") or {}).get("login") or "").lower()
+        for r in reviews:  # type: ignore[union-attr]
+            u = str((r.get("user") or {}).get("login") or "")
+            if u and u.lower() != author_low and not u.endswith("[bot]") and r.get("state") in {"APPROVED", "CHANGES_REQUESTED"}:
+                return False, "already has human review"
+        comments = gh_api_json(f"repos/{repo}/issues/{pr_number}/comments?per_page=100", env, paginate=True) or []
+        for c in comments:  # type: ignore[union-attr]
+            if PRESCREEN_MARKER in str(c.get("body") or ""):
+                return False, "already pre-screened once (anti-loop guarantee)"
+
+    return True, "eligible"
+
+
+def render_prescreen_comment(bundle: dict, verdict: dict) -> tuple[str, bool]:
+    """Render a polite PR comment and return (markdown_body, is_bounce)."""
+    author = bundle.get("author") or "contributor"
+    head_sha = bundle.get("head_sha") or ""
+    rec = str(verdict.get("recommendation") or "").upper()
+    fixes = [x for x in (verdict.get("actionable_fixes") or []) if isinstance(x, dict)]
+    raw_advisory = verdict.get("advisory_notes") or []
+    advisory_lines: list[str] = []
+    for ad in raw_advisory:
+        if isinstance(ad, str) and ad.strip():
+            advisory_lines.append(ad.strip())
+        elif isinstance(ad, dict):
+            rule = str(ad.get("rule_ref") or ad.get("rule") or ad.get("code") or "Advisory").strip()
+            note = str(ad.get("note") or ad.get("issue") or ad.get("evidence") or "").strip()
+            if note:
+                advisory_lines.append(f"**{rule}:** {note}")
+    eye_checks = [str(x).strip() for x in (verdict.get("human_eye_checks") or []) if str(x).strip()]
+    tier = str(verdict.get("provisional_tier") or "-")
+    closest = str(verdict.get("closest_v01_task") or "").strip()
+    summary = str(verdict.get("one_line_summary") or "").strip()
+
+    is_bounce = (rec == "BOUNCE_FOR_FIX") and bool(fixes)
+    lines = [PRESCREEN_MARKER]
+    if is_bounce and head_sha:
+        lines.append(f"{BOUNCE_MARKER_PREFIX}{head_sha} -->")
+
+    if is_bounce:
+        lines.extend(
+            [
+                f"Hi @{author}, thank you for contributing this task to VLE! "
+                "To help our volunteer reviewers focus on the raw media and scientific design, "
+                "we ran an automated initial checklist and found the following item(s) to address before reviewer assignment:",
+                "",
+            ]
+        )
+        for idx, fx in enumerate(fixes, 1):
+            rule = str(fx.get("rule_ref") or fx.get("rule") or fx.get("code") or "TASK_DESIGN.md").strip()
+            loc = str(fx.get("location") or "").strip()
+            issue = str(fx.get("issue") or fx.get("evidence") or fx.get("message") or "").strip().rstrip(".")
+            how = str(fx.get("how_to_fix") or "").strip().rstrip(".")
+            detail = f"{issue}. {how}." if (issue and how) else (f"{issue}." if issue else f"{how}.")
+            loc_str = f" (`{loc}`)" if loc else ""
+            lines.append(f"{idx}. **{rule}**{loc_str}: {detail}")
+        lines.extend(
+            [
+                "",
+                "This automated check runs **at most once per PR** (no automated rejection loops). "
+                "Once you push an updated commit—or reply below if any item looks mistaken or already addressed—this PR will automatically route to a human reviewer.",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                f"Automated pre-screen passed for `{head_sha[:7]}` (routing to human reviewer).",
+                "",
+            ]
+        )
+
+    if summary or advisory_lines or eye_checks or closest:
+        lines.extend(
+            [
+                "",
+                "<details>",
+                f"<summary><strong>Reviewer Notes</strong> (provisional tier: <code>{tier}</code>)</summary>",
+                "",
+            ]
+        )
+        if summary:
+            lines.append(f"- **Summary:** {summary}")
+        if closest:
+            lines.append(f"- **Closest v0.1 reference:** {closest}")
+        if advisory_lines:
+            lines.append("- **Advisory notes (human judgment):**")
+            for item in advisory_lines:
+                lines.append(f"  - {item}")
+        if eye_checks:
+            lines.append("- **Suggested human-eye media checks:**")
+            for chk in eye_checks[:6]:
+                lines.append(f"  - {chk}")
+        lines.extend(["", "</details>"])
+
+    return "\n".join(lines).strip() + "\n", is_bounce
+
+
+def apply_prescreen_result(repo: str, bundle: dict, verdict: dict, env: dict[str, str], dry_run: bool = False) -> bool:
+    """Post the pre-screen comment and return whether the PR was bounced."""
+    body, is_bounce = render_prescreen_comment(bundle, verdict)
+    pr_num = bundle["number"]
+    action = "BOUNCE" if is_bounce else "PASS"
+    print(f"PR #{pr_num}: AI pre-screen -> {action}", file=sys.stderr)
+    if not dry_run:
+        gh_api_json(
+            f"repos/{repo}/issues/{pr_num}/comments",
+            env,
+            method="POST",
+            payload={"body": body},
+        )
+    return is_bounce
 
 
 def fetch_github_file_text(repo: str, path: str, ref: str, env: dict[str, str], max_chars: int = MAX_TEXT_CHARS) -> str:
@@ -165,11 +354,17 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
             f"{base_prefix}environment/Dockerfile",
             f"{base_prefix}NOTICE",
         ]
-        authoring_files = [
+        authoring_candidates = [
             fn for fn in filenames
             if fn.startswith(f"{base_prefix}authoring/")
             and Path(fn).suffix.lower() in {".md", ".txt", ".json", ".log", ".yaml", ".yml", ".py"}
-        ][:4]
+        ]
+        # Prioritize provenance and frontier-eval evidence files so xhigh logs are not truncated away.
+        priority_tokens = ("provenance", "xhigh", "blind", "baseline", "eval", "opus", "astra", "report")
+        authoring_files = sorted(
+            authoring_candidates,
+            key=lambda fn: (0 if any(tok in fn.lower() for tok in priority_tokens) else 1, fn),
+        )[:8]
         for path in key_files + authoring_files:
             if path in filenames:
                 txt = fetch_github_file_text(repo, path, head_sha, env)
@@ -343,6 +538,8 @@ def call_openai_chat(
 
 
 def run_blind_probe(bundle: dict, api_key: str, base_url: str, blind_model: str, env: dict[str, str]) -> str:
+    if not blind_model or blind_model.strip().lower() in {"skip", "none", "off", "false"}:
+        return "(blind probe skipped by configuration)"
     task_id = bundle["task_id"]
     instr = bundle["file_texts"].get(f"tasks/{task_id}/instruction.md", "")
     if not instr:
@@ -359,8 +556,12 @@ def run_blind_probe(bundle: dict, api_key: str, base_url: str, blind_model: str,
         },
         {"role": "user", "content": instr[:6000]},
     ]
-    res = call_openai_chat(api_key, base_url, blind_model, msgs, env, json_mode=True)
-    return res["content"][:1800]
+    try:
+        res = call_openai_chat(api_key, base_url, blind_model, msgs, env, json_mode=True)
+        return res["content"][:1800]
+    except Exception as exc:
+        print(f"::warning::Blind probe failed ({blind_model}): {exc}; continuing with 5-pillar review.", file=sys.stderr)
+        return f"(blind probe skipped due to model error: {blind_model})"
 
 
 def run_five_pillar_review(
@@ -449,29 +650,62 @@ def format_human_verdict(human_reviews: dict[str, dict]) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", default=DEFAULT_REPO)
-    ap.add_argument("--prs", type=int, nargs="+", required=True, help="PR number(s) to pre-screen")
+    ap.add_argument("--prs", type=int, nargs="+", help="PR number(s) to pre-screen")
+    ap.add_argument("--ci-head-sha", default="", help="Lookup unique open PR from fork CI head SHA")
+    ap.add_argument("--ci-head-repo", default="", help="Fork repository full_name for --ci-head-sha lookup")
+    ap.add_argument("--ci-head-ref", default="", help="Fork branch name for --ci-head-sha lookup")
     ap.add_argument("--blind-model", default=os.environ.get("VLE_BLIND_MODEL", "gpt-4o-mini"))
     ap.add_argument("--review-model", default=os.environ.get("VLE_REVIEW_MODEL", "gpt-4o"))
     ap.add_argument("--base-url", default=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"))
     ap.add_argument("--skip-blind", action="store_true", help="Skip blind text-only probe")
     ap.add_argument("--no-media", action="store_true", help="Skip downloading media / 3x3 sheet")
     ap.add_argument("--legacy-gt-advisory", action="store_true", help="Treat missing GT bullet on older PRs as advisory")
+    ap.add_argument("--check-eligible", action="store_true", help="Exit 0 iff target PR is eligible for --apply (no LLM call)")
+    ap.add_argument("--apply", action="store_true", help="Post idempotent pre-screen comment (max 1 automated bounce per PR)")
+    ap.add_argument("--force", action="store_true", help="Bypass anti-loop guard when used with --apply")
+    ap.add_argument("--dry-run", action="store_true", help="Run LLM and print rendered action without posting to GitHub")
     ap.add_argument("--calibrate", action="store_true", help="Print AI vs. Human calibration comparison table")
     ap.add_argument("--out-json", type=Path, default=Path(tempfile.gettempdir()) / "vle-prescreen" / "calibration_report.json")
     args = ap.parse_args()
+
+    env = clean_env()
+    target_prs: list[int] = list(args.prs or [])
+    if not target_prs:
+        if args.ci_head_sha and args.ci_head_repo and args.ci_head_ref:
+            found = lookup_unique_open_pr(args.repo, args.ci_head_sha, args.ci_head_repo, args.ci_head_ref, env)
+            if found is None:
+                print("No unique open PR associated with this CI head; skipping AI pre-screen.", file=sys.stderr)
+                return 0
+            target_prs = [found]
+        else:
+            ap.error("--prs is required unless --ci-head-sha/--ci-head-repo/--ci-head-ref are provided")
+
+    if args.check_eligible:
+        any_eligible = False
+        for num in target_prs:
+            ok, reason = check_apply_eligibility(args.repo, num, env, force=args.force)
+            print(f"PR #{num}: eligible={ok} ({reason})", file=sys.stderr)
+            if ok:
+                any_eligible = True
+        return 0 if any_eligible else 2
 
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         ap.error("OPENAI_API_KEY environment variable is required.")
 
     rubric_text = RUBRIC_PATH.read_text(encoding="utf-8")
-    env = clean_env()
     results = []
 
-    for num in args.prs:
+    skip_blind = args.skip_blind or os.environ.get("VLE_SKIP_BLIND", "").strip().lower() in {"1", "true", "yes"}
+    for num in target_prs:
+        if args.apply:
+            ok, reason = check_apply_eligibility(args.repo, num, env, force=args.force)
+            if not ok:
+                print(f"PR #{num}: skipping AI pre-screen ({reason})", file=sys.stderr)
+                continue
         print(f"--- Pre-screening PR #{num} ---", file=sys.stderr)
         bundle = collect_pr_bundle(args.repo, num, env, include_media=not args.no_media)
-        blind_out = "(skipped)" if args.skip_blind else run_blind_probe(bundle, api_key, args.base_url, args.blind_model, env)
+        blind_out = "(skipped)" if skip_blind else run_blind_probe(bundle, api_key, args.base_url, args.blind_model, env)
         verdict = run_five_pillar_review(
             bundle,
             rubric_text,
@@ -482,6 +716,9 @@ def main() -> int:
             env,
             legacy_gt_advisory=args.legacy_gt_advisory,
         )
+        bounced = False
+        if args.apply:
+            bounced = apply_prescreen_result(args.repo, bundle, verdict, env, dry_run=args.dry_run)
         results.append(
             {
                 "pr": num,
@@ -492,6 +729,7 @@ def main() -> int:
                 "human_raw": bundle["human_reviews"],
                 "blind_preview": blind_out[:400],
                 "ai": verdict,
+                "applied_bounce": bounced,
             }
         )
 
