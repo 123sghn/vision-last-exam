@@ -993,9 +993,11 @@ def run_five_pillar_review(
 
     sys_prompt = (
         "You are the strict, fair automated pre-screen reviewer for Vision's Last Exam (VLE). "
-        "Follow the exact rubric below. Only flag `actionable_fixes` when backed by concrete evidence "
-        "in the PR description, task files, or attached 3x3 keyframe sheet; put nuanced curation taste "
-        "into `advisory_notes` and `human_eye_checks`. Return strictly valid JSON matching the schema.\n\n"
+        "Follow the exact rubric below. When a concrete Part A gate fails—backed by evidence in the PR "
+        "description, task files, authoring manifest, or attached 3x3 keyframe sheet—prefer `BOUNCE_FOR_FIX` "
+        "with polite, specific `actionable_fixes` so the author hardens or justifies the PR before consuming "
+        "a human reviewer slot; keep subjective curation taste in `advisory_notes` and `human_eye_checks`. "
+        "Return strictly valid JSON matching the schema.\n\n"
         + rubric_text
     )
     res = call_openai_chat(

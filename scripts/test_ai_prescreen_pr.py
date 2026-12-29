@@ -210,15 +210,26 @@ class AiPrescreenTests(unittest.TestCase):
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": fix}), "ai:needs-fix")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": []}), "ai:borderline")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": fix}), "ai:reject")
-        # Bounce-only codes (e.g., missing_simulation_repro_script or suspected_visual_info_loss)
-        # must NEVER get `ai:reject` or auto-close even if tier="Reject" + confidence="high".
-        sim_only = [{"code": "missing_simulation_repro_script", "rule_ref": "§3.1", "issue": "x", "how_to_fix": "y"}]
-        vis_only = [{"code": "suspected_visual_info_loss", "rule_ref": "§3.1", "issue": "x", "how_to_fix": "y"}]
-        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only}), "ai:needs-fix")
-        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only}))
-        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": vis_only}), "ai:needs-fix")
-        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": vis_only}))
+        # Bounce-only codes must NEVER get `ai:reject` or auto-close even if tier="Reject" + confidence="high".
+        for bounce_code in (
+            "missing_simulation_repro_script",
+            "suspected_visual_info_loss",
+            "missing_frontier_self_eval_or_disclosure",
+            "saturated_or_classical_cv_solvable",
+            "routine_static_or_disallowed_pattern",
+        ):
+            only = [{"code": bounce_code, "rule_ref": "§2", "issue": "x", "how_to_fix": "y"}]
+            self.assertEqual(
+                ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": only}),
+                "ai:needs-fix",
+                bounce_code,
+            )
+            self.assertFalse(
+                ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": only}),
+                bounce_code,
+            )
         # Mixed substantive + non-substantive still qualifies for ai:reject + auto-close.
+        sim_only = [{"code": "missing_simulation_repro_script", "rule_ref": "§3.1", "issue": "x", "how_to_fix": "y"}]
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only + fix}), "ai:reject")
         self.assertTrue(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only + fix}))
 
