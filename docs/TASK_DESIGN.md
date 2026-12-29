@@ -45,7 +45,10 @@ Even when trained observers are allowed unlimited pausing, frame-stepping, slow-
 2. **Routine static perception:** Tasks already solved reliably by static vision models (standard camouflaged object detection, single-ripple source localization, static cable endpoints, routine person Re-ID).
 3. **Prior or complexity shortcuts:** Solvable via domain priors or salient complexity disparity rather than genuine visual inference (e.g., visually obvious class contrasts, unequal origami crease density, or inferring contact points from full ball trajectories).
 4. **Pseudo hyper-capacity:** Too few targets or salient color/appearance cues (e.g., tracking 6–9 distinctly colored balls).
-5. **Solved by classical CV or simple signal processing:** Tasks reliably solved to `reward = 1` across broad, untuned parameter settings by off-the-shelf classical pipelines—such as standard multi-object tracking, thresholding/morphology, 1D/2D FFT or angular peak counting, template matching, or basic geometric regression.
+5. **Solved by generic classical CV / ML templates (boundary on tool use):**
+   - **Allowed & encouraged:** Using OpenCV/NumPy/SciPy as a *visual instrument* (frame extraction, contrast enhancement, alignment, FFT, or physics fitting) to inspect superhuman details is completely legitimate.
+   - **Not accepted:** Tasks solvable end-to-end to `reward = 1` across broad, untuned parameters by generic classical CV or tabular ML pipelines (e.g., standard SIFT/optical-flow tracking, thresholding/morphology, simple periodic peak counting, template matching, or local patch features + RF/KNN/Ridge regression) without genuine visual or physical understanding.
+   - **Middle ground (bespoke physics/signal modeling scripts, e.g., rPPG or photometric inversion):** Even when a custom `cv2`/`numpy`/`scipy` script derived from domain physics can solve the task, it is accepted **only if** (a) samples are **not cherry-picked / reverse-filtered** by reference-script error, and (b) flagship frontier models with code execution still clearly fail (`reward = 0`). During final release curation, such scriptable tasks rank lower in priority than tasks that fundamentally require visual perception/reasoning and cannot be reduced to a short standalone script.
 
 ### 2.2 Frontier Model Self-Evaluation
 

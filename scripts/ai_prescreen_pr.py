@@ -45,7 +45,7 @@ MAX_EVALUATE_CHARS = 10000
 MAX_AUX_TEXT_CHARS = 2000
 MAX_BODY_CHARS = 3500
 MAX_AUTHORING_CHARS = 2000
-MAX_AUTHORING_FILES = 2
+MAX_AUTHORING_FILES = 3
 MAX_MEDIA_DOWNLOAD_BYTES = 25 * 1024 * 1024
 PRESCREEN_MARKER = "<!-- vle-ai-prescreen-v1 -->"
 BOUNCE_MARKER_PREFIX = "<!-- vle-ai-prescreen-v1-bounce:"
@@ -677,16 +677,21 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
             (f"{base_prefix}NOTICE", 1500),
         ]
         authoring_candidates = [
-            fn for fn in filenames
+            fn for fn in active_filenames
             if fn.startswith(f"{base_prefix}authoring/")
             and Path(fn).suffix.lower() in {".md", ".txt", ".json", ".log", ".yaml", ".yml"}
             and not any(skip in Path(fn).name.lower() for skip in ("manifest", "answer", "oracle", "trace"))
         ]
-        # Prioritize concise provenance and frontier-eval summary files while keeping prompt tokens lean.
-        priority_tokens = ("provenance", "readme", "xhigh", "blind", "baseline", "eval", "report")
+        # Prioritize frontier-eval / runs / diagnostic logs alongside provenance & README.
+        eval_tokens = ("runs", "xhigh", "blind", "eval", "trial", "diagnostic", "baseline", "audit")
+        doc_tokens = ("provenance", "readme", "report")
         authoring_files = sorted(
             authoring_candidates,
-            key=lambda fn: (0 if any(tok in fn.lower() for tok in priority_tokens) else 1, fn),
+            key=lambda fn: (
+                0 if any(tok in fn.lower() for tok in eval_tokens)
+                else (1 if any(tok in fn.lower() for tok in doc_tokens) else 2),
+                fn,
+            ),
         )[:MAX_AUTHORING_FILES]
         for path, cap in key_file_caps:
             if path in filenames:
