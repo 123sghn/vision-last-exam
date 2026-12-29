@@ -202,44 +202,56 @@ class AiPrescreenTests(unittest.TestCase):
         self.assertTrue(all("/" not in n and n.startswith("phys-demo-001__") for n in names), names)
 
     def test_select_ai_tier_label_guards_reject_strictly(self):
-        fix = [{"code": "shortcut_or_high_random_baseline", "rule_ref": "§4.1", "issue": "x", "how_to_fix": "y"}]
+        fix = [{"code": "shortcut_or_high_random_baseline", "rule_ref": "§4.1", "location": "tests/evaluate.py:1", "issue": "x", "how_to_fix": "y"}]
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Strong Accept", "confidence": "high", "actionable_fixes": []}), "ai:strong-accept")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Strong Accept", "confidence": "high", "actionable_fixes": fix}), "ai:needs-fix")
         self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Borderline", "confidence": "medium", "actionable_fixes": []}), "ai:borderline")
-        # Reject requires BOTH confidence=high AND concrete substantive actionable_fixes
-        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": fix}), "ai:needs-fix")
-        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": []}), "ai:borderline")
-        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": fix}), "ai:reject")
+        # Reject requires BOUNCE_FOR_FIX + confidence=high + grounded substantive fix (issue + location)
+        self.assertEqual(ap.select_ai_tier_label({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": fix}), "ai:needs-fix")
+        self.assertEqual(ap.select_ai_tier_label({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": []}), "ai:borderline")
+        self.assertEqual(ap.select_ai_tier_label({"recommendation": "PASS_TO_REVIEWERS", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": fix}), "ai:needs-fix")
+        self.assertFalse(ap.should_auto_close_reject({"recommendation": "PASS_TO_REVIEWERS", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": fix}))
+        ungrounded = [{"code": "tabular_ml_anchor_solvable", "rule_ref": "§2.1"}]
+        self.assertEqual(ap.select_ai_tier_label({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": ungrounded}), "ai:needs-fix")
+        self.assertFalse(ap.should_auto_close_reject({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": ungrounded}))
+        # Malformed evidence (boolean or message-only without string issue) must NOT auto-close.
+        for bad_fix in (
+            [{"code": "tabular_ml_anchor_solvable", "location": "solution/solve.sh:1", "message": "only message"}],
+            [{"code": "tabular_ml_anchor_solvable", "location": True, "issue": True}],
+        ):
+            self.assertFalse(ap.should_auto_close_reject({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": bad_fix}))
+        self.assertEqual(ap.select_ai_tier_label({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": fix}), "ai:reject")
         # Bounce-only codes must NEVER get `ai:reject` or auto-close even if tier="Reject" + confidence="high".
         for bounce_code in (
             "missing_simulation_repro_script",
             "suspected_visual_info_loss",
             "missing_frontier_self_eval_or_disclosure",
-            "saturated_or_classical_cv_solvable",
+            "classical_cv_or_screening_concern",
+            "saturated_frontier_eval",
             "routine_static_or_disallowed_pattern",
         ):
-            only = [{"code": bounce_code, "rule_ref": "§2", "issue": "x", "how_to_fix": "y"}]
+            only = [{"code": bounce_code, "rule_ref": "§2", "location": "PR description", "issue": "x", "how_to_fix": "y"}]
             self.assertEqual(
-                ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": only}),
+                ap.select_ai_tier_label({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": only}),
                 "ai:needs-fix",
                 bounce_code,
             )
             self.assertFalse(
-                ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": only}),
+                ap.should_auto_close_reject({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": only}),
                 bounce_code,
             )
         # Mixed substantive + non-substantive still qualifies for ai:reject + auto-close.
-        sim_only = [{"code": "missing_simulation_repro_script", "rule_ref": "§3.1", "issue": "x", "how_to_fix": "y"}]
-        self.assertEqual(ap.select_ai_tier_label({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only + fix}), "ai:reject")
-        self.assertTrue(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only + fix}))
+        sim_only = [{"code": "missing_simulation_repro_script", "rule_ref": "§3.1", "location": "authoring/", "issue": "x", "how_to_fix": "y"}]
+        self.assertEqual(ap.select_ai_tier_label({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only + fix}), "ai:reject")
+        self.assertTrue(ap.should_auto_close_reject({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": sim_only + fix}))
 
     def test_auto_close_only_triggers_for_high_confidence_substantive_reject(self):
-        substantive = [{"code": "shortcut_or_high_random_baseline", "rule_ref": "§4.1", "issue": "Blind text scores 1.0", "how_to_fix": "Remove shortcut"}]
-        minor_only = [{"code": "clear_taxonomy_misclassification", "rule_ref": "§1.2", "issue": "Wrong capability", "how_to_fix": "Fix label"}]
-        self.assertTrue(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": substantive}))
-        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "high", "actionable_fixes": minor_only}))
-        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": substantive}))
-        self.assertFalse(ap.should_auto_close_reject({"provisional_tier": "Needs Fix", "confidence": "high", "actionable_fixes": substantive}))
+        substantive = [{"code": "shortcut_or_high_random_baseline", "rule_ref": "§4.1", "location": "tests/evaluate.py:12", "issue": "Blind text scores 1.0", "how_to_fix": "Remove shortcut"}]
+        minor_only = [{"code": "clear_taxonomy_misclassification", "rule_ref": "§1.2", "location": "task.toml:4", "issue": "Wrong capability", "how_to_fix": "Fix label"}]
+        self.assertTrue(ap.should_auto_close_reject({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": substantive}))
+        self.assertFalse(ap.should_auto_close_reject({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": minor_only}))
+        self.assertFalse(ap.should_auto_close_reject({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "medium", "actionable_fixes": substantive}))
+        self.assertFalse(ap.should_auto_close_reject({"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Needs Fix", "confidence": "high", "actionable_fixes": substantive}))
 
         bundle = {"number": 77, "author": "carol", "head_sha": "d" * 40, "labels": ["new-task"]}
         verdict = {"recommendation": "BOUNCE_FOR_FIX", "provisional_tier": "Reject", "confidence": "high", "actionable_fixes": substantive}
@@ -544,6 +556,109 @@ class AiPrescreenTests(unittest.TestCase):
         self.assertNotIn("Steal GITHUB_TOKEN", user_msg)
         self.assertNotIn("hidden title injection", user_msg)
         self.assertNotIn("hidden file injection", user_msg)
+    def test_collect_bundle_includes_full_solve_sh_balanced_authoring_and_media_mix(self):
+        # Task ID contains "trial" inside "industrial" to ensure relative authoring matching.
+        tid = "bio-industrial-001"
+        pr_obj = {
+            "number": 401,
+            "title": "[Task] demo",
+            "user": {"login": "alice"},
+            "html_url": "https://example.invalid/401",
+            "head": {"sha": "e" * 40},
+            "labels": [{"name": "new-task"}],
+            "body": "Mixed-media task.",
+        }
+        files = [
+            {"filename": f"tasks/{tid}/task.toml", "status": "added"},
+            {"filename": f"tasks/{tid}/solution/solve.sh", "status": "added"},
+            {"filename": f"tasks/{tid}/solution/__init__.py", "status": "added"},
+            {"filename": f"tasks/{tid}/solution/a_helper.py", "status": "added"},
+            {"filename": f"tasks/{tid}/solution/z_solve.py", "status": "added"},
+            {"filename": f"tasks/{tid}/authoring/trial1_eval.md", "status": "added"},
+            {"filename": f"tasks/{tid}/authoring/trial2_eval.md", "status": "added"},
+            {"filename": f"tasks/{tid}/authoring/trial3_eval.md", "status": "added"},
+            {"filename": f"tasks/{tid}/authoring/trial4_eval.md", "status": "added"},
+            {"filename": f"tasks/{tid}/authoring/PROVENANCE.md", "status": "added"},
+            {"filename": f"tasks/{tid}/authoring/README.md", "status": "added"},
+            {"filename": f"tasks/{tid}/environment/assets/clip.MP4", "status": "added"},
+            {"filename": f"tasks/{tid}/environment/assets/img_01.PNG", "status": "added"},
+            {"filename": f"tasks/{tid}/environment/assets/audio.wav", "status": "added"},
+            {"filename": f"tasks/{tid}/environment/assets/removed.png", "status": "removed"},
+        ]
+        # Over-cap solve.sh (> MAX_SOLUTION_CHARS) mentions a_helper.py in a comment only,
+        # while actually invoking z_solve.py; comments must not displace the real entry point.
+        long_solve_sh = (
+            "# Note: see a_helper.py and b_helper.py for legacy notes\n"
+            "python3 /solution/z_solve.py\n"
+            + ("cv2.calcOpticalFlowFarneback()\n" * 260)
+            + "TAIL_MARKER\n"
+        )
+        self.assertGreater(len(long_solve_sh), ap.MAX_SOLUTION_CHARS)
+
+        def fake_api(endpoint, env, paginate=False, method="GET", payload=None):
+            if endpoint.endswith("/pulls/401"):
+                return pr_obj
+            if endpoint.endswith("/files?per_page=100"):
+                return files
+            if endpoint.endswith("/reviews?per_page=100"):
+                return []
+            if "solution/solve.sh" in endpoint:
+                return {"content": base64.b64encode(long_solve_sh.encode()).decode("ascii")}
+            return {"content": base64.b64encode(b"ok\n").decode("ascii")}
+
+        with patch.object(ap, "gh_api_json", side_effect=fake_api):
+            bundle = ap.collect_pr_bundle("o/r", 401, {}, include_media=False)
+
+        solve_txt = bundle["file_texts"][f"tasks/{tid}/solution/solve.sh"]
+        self.assertIn("python3 /solution/z_solve.py", solve_txt)
+        self.assertIn("...[truncated ", solve_txt)
+        # Invoked z_solve.py prioritized over __init__.py even though alphabetically last.
+        self.assertIn(f"tasks/{tid}/solution/z_solve.py", bundle["file_texts"])
+        self.assertIn(f"tasks/{tid}/solution/a_helper.py", bundle["file_texts"])
+        self.assertNotIn(f"tasks/{tid}/solution/__init__.py", bundle["file_texts"])
+        # Balanced authoring keeps PROVENANCE.md & README.md despite 4 eval logs & "industrial" task_id.
+        self.assertIn(f"tasks/{tid}/authoring/PROVENANCE.md", bundle["file_texts"])
+        self.assertIn(f"tasks/{tid}/authoring/README.md", bundle["file_texts"])
+        self.assertIn(f"tasks/{tid}/authoring/trial1_eval.md", bundle["file_texts"])
+        self.assertTrue(
+            any("Git-committed media breakdown: 1 video(s), 1 image(s), 1 audio file(s)" in n for n in bundle["media_notes"]),
+            bundle["media_notes"],
+        )
+
+    def test_tabular_ml_and_saturated_static_codes_enforce_threshold_for_auto_close(self):
+        verdict_ml = {
+            "recommendation": "BOUNCE_FOR_FIX",
+            "provisional_tier": "Reject",
+            "confidence": "high",
+            "actionable_fixes": [
+                {"code": "tabular_ml_anchor_solvable", "rule_ref": "TASK_DESIGN.md §2.1 #5", "location": "solution/reference.py:10", "issue": "RF/KNN trained on anchors scores 124/124.", "how_to_fix": "Redesign."}
+            ],
+        }
+        self.assertTrue(ap.should_auto_close_reject(verdict_ml))
+        self.assertEqual(ap.select_ai_tier_label(verdict_ml), "ai:reject")
+
+        # Static wrapper requires explicit >= 75% accuracy evidence in issue; 6/12 (50%) must NOT auto-close.
+        verdict_high = {
+            "recommendation": "BOUNCE_FOR_FIX",
+            "provisional_tier": "Reject",
+            "confidence": "high",
+            "actionable_fixes": [
+                {"code": "saturated_static_classification_wrapper", "rule_ref": "TASK_DESIGN.md §2.1 #2", "location": "PR description", "issue": "Frontier accuracy already reaches 13/15 (86.7%) on independent still images.", "how_to_fix": "Redesign."}
+            ],
+        }
+        self.assertTrue(ap.should_auto_close_reject(verdict_high))
+        self.assertEqual(ap.select_ai_tier_label(verdict_high), "ai:reject")
+
+        verdict_low = {
+            "recommendation": "BOUNCE_FOR_FIX",
+            "provisional_tier": "Reject",
+            "confidence": "high",
+            "actionable_fixes": [
+                {"code": "saturated_static_classification_wrapper", "rule_ref": "TASK_DESIGN.md §2.1 #2", "location": "PR description", "issue": "Frontier accuracy is 6/12 (50%) on independent still images.", "how_to_fix": "Review."}
+            ],
+        }
+        self.assertFalse(ap.should_auto_close_reject(verdict_low))
+        self.assertEqual(ap.select_ai_tier_label(verdict_low), "ai:needs-fix")
 
 
 if __name__ == "__main__":
