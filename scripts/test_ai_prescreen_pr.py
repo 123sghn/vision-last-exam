@@ -423,6 +423,8 @@ class AiPrescreenTests(unittest.TestCase):
         }
         files = [
             {"filename": "tasks/phys-sim-001/task.toml", "status": "added"},
+            {"filename": "tasks/phys-sim-001/solution/compute.py", "status": "added"},
+            {"filename": "tasks/phys-sim-001/environment/assets/regions.json", "status": "added"},
             {"filename": "tasks/phys-sim-001/authoring/notes.md", "status": "added"},
             {"filename": "tasks/phys-sim-001/authoring/sim/generate_scene.py", "status": "added"},
             {"filename": "tasks/phys-sim-001/authoring/deleted_old.py", "status": "removed"},
@@ -440,6 +442,11 @@ class AiPrescreenTests(unittest.TestCase):
         with patch.object(ap, "gh_api_json", side_effect=fake_api):
             bundle = ap.collect_pr_bundle("o/r", 302, {}, include_media=False)
 
+        self.assertIn("tasks/phys-sim-001/solution/compute.py", bundle["file_texts"])
+        self.assertTrue(
+            any("Sidecar non-media asset files (1): regions.json" in n for n in bundle["media_notes"]),
+            bundle["media_notes"],
+        )
         auth_notes = [n for n in bundle["media_notes"] if n.startswith("Authoring directory files (2, complete):")]
         self.assertEqual(len(auth_notes), 1, bundle["media_notes"])
         self.assertIn("sim/generate_scene.py", auth_notes[0])

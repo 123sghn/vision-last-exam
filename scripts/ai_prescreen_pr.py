@@ -694,12 +694,22 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
             ),
         )[:MAX_AUTHORING_FILES]
         for path, cap in key_file_caps:
-            if path in filenames:
+            if path in active_filenames:
                 txt = fetch_github_file_text(repo, path, head_sha, env, max_chars=cap)
                 if txt:
                     file_texts[path] = txt
+        # Also inspect the primary algorithmic solution script (if solve.sh delegates to
+        # solution/*.py) so AI pre-screen can detect generic classical CV/ML templates.
+        solution_py_files = sorted(
+            fn for fn in active_filenames
+            if fn.startswith(f"{base_prefix}solution/") and Path(fn).suffix.lower() == ".py"
+        )[:1]
+        for path in solution_py_files:
+            txt = fetch_github_file_text(repo, path, head_sha, env, max_chars=3000)
+            if txt:
+                file_texts[path] = txt
         for path in authoring_files:
-            if path in filenames:
+            if path in active_filenames:
                 txt = fetch_github_file_text(repo, path, head_sha, env, max_chars=MAX_AUTHORING_CHARS)
                 if txt:
                     file_texts[path] = txt
@@ -734,7 +744,21 @@ def collect_pr_bundle(repo: str, pr_number: int, env: dict[str, str], include_me
 
         # Optional 3x3 contact sheet or sample image from PR assets
         asset_files = [fn for fn in active_filenames if fn.startswith(f"{base_prefix}environment/assets/")]
+        sidecar_exts = {".json", ".csv", ".tsv", ".txt", ".yaml", ".yml", ".xml", ".npz", ".npy", ".geojson"}
+        sidecar_assets = sorted(
+            fn[len(f"{base_prefix}environment/assets/"):]
+            for fn in asset_files
+            if Path(fn).suffix.lower() in sidecar_exts
+        )
         media_notes.append(f"Git-committed asset files ({len(asset_files)}): {', '.join(Path(x).name for x in asset_files[:10])}")
+        if sidecar_assets:
+            listed_sc = ", ".join(sidecar_assets[:10])
+            if len(sidecar_assets) > 10:
+                listed_sc += f", ... (+{len(sidecar_assets) - 10} more)"
+            media_notes.append(
+                f"Sidecar non-media asset files ({len(sidecar_assets)}): {listed_sc} "
+                "(check for 0-pixel metadata/geometry-only shortcuts)"
+            )
         if include_media and asset_files:
             ffmpeg = shutil.which("ffmpeg")
             ffprobe = shutil.which("ffprobe")
