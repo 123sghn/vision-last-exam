@@ -1,0 +1,39 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/bio-zebrafish-proximity-001"
+version = "0.1.0"
+description = "Recover near encounters and depth order in synchronized overhead and front recordings of zebrafish."
+keywords = ["vle", "vision", "animal-tracking", "depth-order", "multiview-geometry"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D03 Life Sciences & Agri-Food"
+capability = "III. Super-Decoding"
+modality = "silent_video"
+source_platform = "MOTChallenge"
+source_id = "3D-ZeF20 / train / ZebraFish-04"
+source_license = "CC-BY-NC-SA-3.0"
+face_policy = "strict_zero_face"
+audio_removed = true
+video_resolution = "1120x1404"
+video_fps = 24.0
+video_duration_sec = 17.0
+reward_rule = "Exact set of directed pairs at distances strictly below 4 cm, nearer the surface first. Pair list order is irrelevant."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"
