@@ -1,0 +1,39 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/phys-ant-string-001"
+version = "0.1.0"
+description = "Trace an ant-carried ring and infer how a tightened string changes after a pin is removed."
+keywords = ["vle", "vision", "contact-geometry", "collective-transport", "constrained-paths"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D01 Physical Sciences"
+capability = "III. Super-Decoding"
+modality = "silent_video"
+source_platform = "eLife"
+source_id = "10.7554/eLife.55195, Video 1, Source Data 1 and 2"
+source_license = "CC-BY-4.0"
+face_policy = "strict_zero_face"
+audio_removed = true
+video_resolution = "1470x780"
+video_fps = 30.0
+video_duration_sec = 21.333333
+reward_rule = "Exact ordered bends and complete mapping of secondary releases under single-pin removals."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"
