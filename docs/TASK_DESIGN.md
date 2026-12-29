@@ -45,7 +45,7 @@ Even when trained observers are allowed unlimited pausing, frame-stepping, slow-
 2. **Routine static perception:** Tasks already solved reliably by static vision models (standard camouflaged object detection, single-ripple source localization, static cable endpoints, routine person Re-ID).
 3. **Prior or complexity shortcuts:** Solvable via domain priors or salient complexity disparity rather than genuine visual inference (e.g., visually obvious class contrasts, unequal origami crease density, or inferring contact points from full ball trajectories).
 4. **Pseudo hyper-capacity:** Too few targets or salient color/appearance cues (e.g., tracking 6–9 distinctly colored balls).
-5. **Solved by classical CV:** Standard-background dense tracking reliably solved by off-the-shelf classical multi-object tracking pipelines.
+5. **Solved by classical CV or simple signal processing:** Tasks reliably solved to `reward = 1` across broad, untuned parameter settings by off-the-shelf classical pipelines—such as standard multi-object tracking, thresholding/morphology, 1D/2D FFT or angular peak counting, template matching, or basic geometric regression.
 
 ### 2.2 Frontier Model Self-Evaluation
 
@@ -88,7 +88,7 @@ Authors must state the closed inference chain in **3–4 sentences** in the PR d
 ### 4.1 Zero Leakage & Non-Visual Shortcut Prevention
 
 - **Media sanitization:** Remove subtitles, watermarks, instrument/counter readouts, post-cut answer reveals, EXIF/GPS metadata, and answer-bearing filenames.
-- **Zero-hint prompt & true label randomization:** Use synthetic placeholders in `instruction.md` examples—never real ground-truth values. Randomly shuffle multi-item label orders so no cyclic, alternating, or example-aligned pattern can score credit without inspecting media (confirm a blind prompt-only baseline scores `0`).
+- **Zero-hint prompt, metadata, & true label randomization:** Use synthetic placeholders in `instruction.md` examples—never real ground-truth values. Randomly shuffle multi-item label orders so no cyclic, alternating, or example-aligned pattern can score credit without inspecting media. Confirm that **both** a blind prompt-only baseline **and** a **non-visual metadata-only baseline** (reading `instruction.md` plus any auxiliary `/workspace/*.json`, `*.csv`, or `*.txt` coordinates/bounding boxes/timestamps without opening any image, video, or audio) score `0`.
 - **Airgapped independence & anti-memorization:** Evaluation runs strictly airgapped (`web_search = 0`). De-identified academic clips from public platforms (`YouTube` / `Bilibili`) are permitted, provided the task cannot be solved from **pretraining memorization** alone (e.g., viral video endings, iconic landmarks, celebrities, or well-known music catalogs) without genuine visual/audiovisual inference.
 
 ### 4.2 Low Random-Guess Baseline

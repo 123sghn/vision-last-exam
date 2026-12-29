@@ -78,8 +78,11 @@ Read `task.toml`, `instruction.md`, `environment/Dockerfile`, `solution/solve.sh
 3. **Theoretical Solvability & Objective GT (§3):**
    - Audit the PR's (or `authoring/`'s) 3–4 sentence **`Solvability Reason`** for all 3 elements: (a) decisive frames/regions/bands, (b) extraction & derivation chain, (c) uniqueness and why tolerance exceeds observation error. Flag vague claims or the 4 unsolvable physical anti-patterns.
    - Verify GT provenance originates from objective measurements/records, not subjective estimates or LLM pseudo-labels. Real-world captures and scientific recordings are strongly preferred; controlled physical/psychophysical simulations are not banned outright, but should be discussed carefully for physical realism and visual necessity.
-4. **Anti-Cheat & Low Random Baseline (§4):**
+4. **Anti-Cheat, Sidecar Shortcuts, & Low Random Baseline (§4):**
    - Confirm media/filename/EXIF sanitization, truly shuffled multi-item label order (blind text-only baseline = `0`), and discrete random-guess pass probability `< 5%`.
+   - **5-Minute Active Shortcut & Classical-Baseline Probe (REQUIRED when applicable):**
+     - **Sidecar metadata-only check:** Whenever `/workspace/` ships auxiliary `.json`, `.csv`, or `.txt` files alongside media (e.g., bounding boxes, region coordinates, timestamps, or manifests), actively test whether a quick 20-line script reading **only** `instruction.md` and those non-media files (0 image/video/audio pixels opened) recovers `reward = 1`. If yes → **`[Reject]`** under `§2.1` & `§4.1`.
+     - **Classical CV / signal-processing check:** Whenever the task targets periodic counts, clean aligned slices, thresholds, templates, or rigid matching, actively test whether a simple, broadly parameterized classical script (thresholding, FFT/peak counting, template matching, optical flow, RANSAC, or Hungarian assignment) reliably achieves `reward = 1` across wide parameter settings. If yes → **`[Reject]`** under `§2.1 #5`.
 5. **Anti-Slop Red-Flag Checklist** *(keep calibrated with "Issue Severity & Review Calibration" above—flag only concrete, verifiable defects)*:
    - **Cheap fake / pseudo-video media:** Low-effort matplotlib/PIL/static-image canvases disguised as real-world capture (check the 3×3 contact sheet from `scripts/prescreen_media.py`).
    - **Hand-wavy `Solvability Reason`:** buzzword-heavy claims lacking concrete timestamps/frames, observable physical cues, derivation chain, or justification of tolerance.
