@@ -1,0 +1,39 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/comm-speech-mri-001"
+version = "0.1.0"
+description = "Recover spoken phrases from real silent MRI by reading articulatory sequences in connected English speech."
+keywords = ["vle", "vision", "speech", "articulation", "real-time-mri"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D11 Human Communication"
+capability = "III. Super-Decoding"
+modality = "silent_video"
+source_platform = "Figshare"
+source_id = "10.6084/m9.figshare.13725546.v1, sub005, second reading of blocks 05 through 10"
+source_license = "CC-BY-4.0"
+face_policy = "face_required_physiological"
+audio_removed = true
+video_resolution = "552x504"
+video_fps = 50.0
+video_duration_sec = 108.0
+reward_rule = "All 24 phrase cards exactly once in excerpt order. Exact match."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"

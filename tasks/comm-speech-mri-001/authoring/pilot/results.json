@@ -1,0 +1,16 @@
+[
+  {
+    "trial": 1,
+    "model": "GPT-6 via Codex (session default)",
+    "reward": 1,
+    "phrases": 24,
+    "wrong": {}
+  },
+  {
+    "trial": 2,
+    "model": "GPT-6.2 Astra via Codex",
+    "reward": 1,
+    "phrases": 24,
+    "wrong": {}
+  }
+]
