@@ -1,0 +1,39 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/sport-counterattack-001"
+version = "0.1.0"
+description = "Reunite longitudinal and transverse displacement records for 20 players and trace a turnover through the final shot."
+keywords = ["vle", "vision", "soccer", "panoramic", "player-tracking"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D07 Competitive Sports"
+capability = "II. Hyper-Capacity"
+modality = "silent_video"
+source_platform = "SoccerTrack v2"
+source_id = "Game 117093 first half, official GSR and BAS demo, frames 200 through 704"
+source_license = "CC-BY-4.0"
+face_policy = "public_video_exception"
+audio_removed = true
+video_resolution = "3200x1080"
+video_fps = 25.0
+video_duration_sec = 26.2
+reward_rule = "Exact correspondence of twenty pairs of displacement traces and ten ordered ball actions."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"
