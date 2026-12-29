@@ -1,0 +1,39 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/sport-climbing-transfers-001"
+version = "0.1.0"
+description = "Reconstruct hand and foot use and rank the hand-to-foot transfers of two climbers."
+keywords = ["vle", "vision", "climbing", "limb-contact", "occlusion"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D07 Competitive Sports"
+capability = "II. Hyper-Capacity"
+modality = "silent_video"
+source_platform = "Zenodo"
+source_id = "10.5281/zenodo.15196867, p1 and p2a green route"
+source_license = "CC-BY-4.0"
+face_policy = "public_video_exception"
+audio_removed = true
+video_resolution = "972x840"
+video_fps = 25.0
+video_duration_sec = 50.08
+reward_rule = "All hand and ordered foot labels and both transfer rankings must agree exactly."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"
