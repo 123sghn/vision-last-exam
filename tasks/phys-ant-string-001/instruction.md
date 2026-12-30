@@ -1,17 +1,17 @@
-# Which pins still bend the string?
+# Which pins catch the string again?
 
-Watch /workspace/input.mp4. Imagine the ants are paying out a thin string behind them as they carry the ring. The string starts at the white START dot, follows the entire path of the **center of the ring**, including any backtracking, and ends at the cyan END dot.
+In `/workspace/input.mp4`, ants carry a ring across a field of blocks. Imagine a string anchored at the white START dot. Its free end follows the **center of the ring**. A reel at START continuously takes up slack. As the ring doubles back, a pin can stop bending the string and catch it again.
 
-Imagine a clear board over the video. Each circular letter label A through X marks one pin at its exact center. Only those 24 pins matter. The wooden blocks are below the board.
+Use the centers of the 24 letter badges A through X as fixed point pins. Ignore the blocks and the size of the badges. The string can slide and cross itself. It cannot pass through a pin or lift off the board.
 
-Hold both ends in place and take up all the slack. The string may slide freely and cross itself, but it cannot pass through a pin or be lifted over one. Use the shortest shape reachable by continuously tightening the actual path on the board. Treat pins and string as having negligible thickness. A pin counts only where it changes the direction of the tight string.
+Use the 640 video frames in playback order, with the START and END dots as the first and last center positions. Connect successive positions by straight segments. At each frame, tighten the path traced so far to the shortest shape reachable without crossing a pin. A pin is in contact only if the taut string **changes direction** there.
 
-1. Moving along the tight string from START to END, which pins make it turn? Give the letters in order.
-2. Try removing each of these pins, one at a time. Always begin again with the original route and all other pins in place. Which removals cause any *other* original bends to disappear when you tighten the string again? For each such removal, give all the other pins that stop making the string turn.
+Which of the pins bending the string at END also went through the following sequence?
 
-Write /workspace/answer.json as a single UTF-8 JSON object with exactly two fields.
+- The pin was in contact for at least five consecutive frames.
+- It then stayed out of contact for at least five consecutive frames. At least one other pin must remain in contact throughout that entire gap.
+- It then came back into contact for at least five consecutive frames.
 
-- "bends" is an array of uppercase single-letter strings in route order.
-- "release" is an object. Each key is the uppercase letter of a removed pin that frees at least one other pin. Its value is an array of those other uppercase letters, in the original bend order. Exclude the removed pin itself. Omit removals that free no other pin. Use an empty object if none qualify.
+These must be three adjacent runs for that pin, with no intervening flicker. Count a pin at most once. List qualifying pins in the order they occur along the **final** taut string from START to END. No times or frame indices are needed.
 
-Object key order does not matter. Array order matters. The file must be at most 4096 bytes. No duplicate keys, extra fields or commentary. The reward is 1 only for an exact answer to both parts, otherwise 0.
+Write a single UTF-8 JSON array of uppercase single-letter strings to `/workspace/answer.json` (at most 4096 bytes, no byte order mark). Use an empty array if no pins qualify. Only the exact ordered array scores 1. Missing or extra entries, duplicates, invalid JSON, other types and all other answers score 0.

@@ -1,4 +1,4 @@
-# A route, a taut string and single-pin removals
+# Contact reversals along a moving tether
 
 ## What is measured
 
@@ -34,75 +34,27 @@ centers within 7 pixels of distinct dark blobs, with median residual 0.685 px.
 The load trajectory aligns starting at zero-based row 3078, stepping 200/30
 rows per displayed frame and rounding to the nearest row. These choices
 come from alignment to visible geometry and motion, not independent time codes.
-The excerpt is in measurements.csv. Registration, endpoint coordinates, marked
-positions and source file hashes are in registration.json. Source names in that
-file are local aliases for Video 1, data 1 and data 2 respectively.
 
-## Two checks of the answer
+## Why the final path is insufficient
 
-Run from the task root with Python, NumPy and OpenCV.
+A reel takes up slack continuously. At each new position, the triangle swept out by the last segment may release a turn or expose a chain of contacts. Shortening just once at the end loses the intermediate states. The revised objective uses the original movie and replaces the pin-removal question with one ordered list.
 
-    python3 -B authoring/check.py
+Run `python3 authoring/replay.py` in the task directory with NumPy and OpenCV. A second implementation straightens each prefix from the moving end and compares it to the incremental calculation. Both methods agree on all 640 prefixes of each track. The registered study track and the independent green-pixel track yield the same final path, **TBWDGVNA**, and the same answer, **G then A**. The minimum distance between any pin and any segment of the ring trajectory is 38.18 pixels on the registered track and 28.90 pixels on the video estimate. These are clearances of the moving endpoint, not margins for the instantaneous contact angles.
 
-1. The source route is projected using the matrix, crop and scaling above. A
-   local string-shortening check in straighten.py removes a corner if the
-   triangle swept by pulling it tight contains no pin. Otherwise it follows
-   the pin hull inside the swept region. Processing from either end agrees for
-   the intact board and for every single removal of a contacted pin.
-2. The reference solver uses input.mp4 alone with a manual transcription of
-   the fixed letters in horizontal order and the two endpoint dots. It fits
-   the circular badges and tracks the center of the moving green region
-   relative to a background estimate. All 24 fitted centers round to the
-   specified pixels. Across 640 samples, differences from the registered
-   positions have median 12.90 px and maximum 22.59 px. The maximum is less
-   than the distance from any reference segment to a pin. Linear interpolation
-   between these two polylines, holding both endpoints fixed, crosses no pin.
+On the registered track, G holds over frames 425–432, releases over 433–444 and engages again from 445. A holds over 589–606, releases over 607–619 and engages again from 620. Frame numbers start at zero. Other pins remain engaged throughout each gap. Exact transition frames vary slightly with the track and are never scored. The five-frame persistence threshold suppresses grazing fluctuations. It was chosen after inspecting the recording. Both tracks yield the same answer at every threshold from two through seven frames.
 
-## Why the answer is determined
+## Sampling control
 
-Take vertical half-lines above and below each pin. Record the ordered
-crossings by half-line and direction. Immediate reversals across the same
-half-line cancel. A continuous motion avoiding pins preserves the reduced
-sequence. The pixel solver verifies that for this route and all tested
-removals the sequence runs monotonically left to right, once per pin line.
-It does not assume this for an arbitrary trajectory.
+Retain the endpoints, sample every k frames at each of the k possible offsets and linearly interpolate the other positions. Each cell counts offsets recovering the full-resolution result.
 
-A straight segment between chosen bends is feasible if it passes all
-intervening pins on their required sides. Every competing curve must visit
-the required half-lines in order. Connecting those visits by straight
-segments cannot increase length. With positive horizontal gaps the total
-length is strictly convex in successive differences of crossing heights.
-The heights lie in a product of half-lines and the start is fixed, so the
-minimizer is unique. At an unconstrained crossing both segments are collinear.
-Thus the reference solver can minimize over straight links between pins and
-endpoints. A bend on a point pin is the limiting contact for a vanishing radius.
+| Step | Final path, registered | Final path, video | New answer, registered | New answer, video |
+|---:|---:|---:|---:|---:|
+| 5 | 5/5 | 5/5 | 5/5 | 5/5 |
+| 10 | 10/10 | 10/10 | 6/10 | 8/10 |
+| 15 | 15/15 | 15/15 | 1/15 | 2/15 |
+| 20 | 20/20 | 20/20 | 0/20 | 0/20 |
+| 30 | 2/30 | 1/30 | 0/30 | 0/30 |
 
-The result is T B W D G V N A. Removing N makes V connect directly to END.
-At the x-coordinate of A the resulting line is about 8.43 pixels above its
-center, so A is also released. The reverse removal retains N. No other removal
-frees another original bend.
+A final-shape shortcut gives identical results at all 20 offsets in the fourth row, even as both transient events become difficult to recover. Denser subsampling can succeed. This is one approximation on a fixed clip. Both [blind trials](pilot/README.md) solved the revised task.
 
-## Controls and novelty
-
-Subsampling the projected route every 15 frames succeeds for 15/15 starting
-offsets, every 30 for 2/30 and every 60 for 0/60, retaining endpoints.
-For the tracked route the corresponding counts are 15/15, 0/30 and 0/60.
-These are tests of the two extracted routes, not model solve rates. Taking
-just the last crossing of each pin line also suffices on this particular
-route if followed by the geometry calculation. First crossings alone fail.
-
-An uninformed guess of even the first letter has probability 1/24 under
-the label permutation. The full ordered answer and release map are required.
-A uniform ordered guess given eight distinct bends has probability
-1/(24 × 23 × 22 × 21 × 20 × 19 × 18 × 17) before checking releases.
-These bounds describe blind label guesses, not visual difficulty.
-
-[PR 232](https://github.com/vision-last-exam/vision-last-exam/pull/232)
-asks about the topology of real cords. This task asks for contact changes
-after hypothetical removals from a board traced by a moving object. The
-geometric stage is specific to this route, and a single solved pilot does
-not establish the limits of trained people or other models.
-
-## Packaged-input pilot
-
-[Setup, input hashes, observed scores and limitations](pilot/README.md).
+A uniform guess of two distinct ordered pins among 24 has probability 1/552. Even given the final path and answer length, uniformly choosing two positions out of eight gives 1/28. The study coordinates are a registered cross-check on the same recording. The pin-and-string construction is hypothetical and makes no claim about force in the experiment.

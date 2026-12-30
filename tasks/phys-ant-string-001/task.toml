@@ -4,7 +4,7 @@ artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
 [task]
 name = "vle/phys-ant-string-001"
 version = "0.1.0"
-description = "Trace an ant-carried ring and infer how a tightened string changes after a pin is removed."
+description = "Infer which pins release and catch a moving tether again along a real ant transport route."
 keywords = ["vle", "vision", "contact-geometry", "collective-transport", "constrained-paths"]
 
 [metadata]
@@ -20,7 +20,7 @@ audio_removed = true
 video_resolution = "1470x780"
 video_fps = 30.0
 video_duration_sec = 21.333333
-reward_rule = "Exact ordered bends and complete mapping of secondary releases under single-pin removals."
+reward_rule = "Exact ordered list of pins that lose and regain contact under continuous take-up."
 
 [agent]
 timeout_sec = 5400
