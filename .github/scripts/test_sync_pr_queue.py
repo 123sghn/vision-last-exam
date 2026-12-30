@@ -1798,6 +1798,36 @@ class QueueWorkflowTests(unittest.TestCase):
                 pending_workloads={"global1": 10, "global2": 2},
             )
             self.assertEqual(pick_unknown, ["global2"])
+
+            # 7. Dedicated `[domain_second_reviewers]` (e.g. `med`): 1st review goes to WangRongsheng;
+            #    2nd review (approval_count=1) balances across YihDu / bijiaxihh / rosierao by live pending load.
+            mod.load_reviewer_config = lambda: {
+                "categories": {"new-task": ["global1"]},
+                "domains": {"med": ["WangRongsheng"]},
+                "domain_second_reviewers": {"med": ["YihDu", "bijiaxihh", "rosierao"]},
+            }
+            pick_med1 = mod.pick_reviewers(
+                "med-demo-002",
+                pr_author="someone",
+                pr_number=505,
+                count=1,
+                category="new-task",
+                pending_workloads={"wangrongsheng": 15, "yihdu": 2, "bijiaxihh": 1, "rosierao": 3},
+                approval_count=0,
+            )
+            self.assertEqual(pick_med1, ["WangRongsheng"])
+
+            pick_med2 = mod.pick_reviewers(
+                "med-demo-002",
+                pr_author="someone",
+                pr_number=505,
+                count=1,
+                exclude={"WangRongsheng"},
+                category="new-task",
+                pending_workloads={"wangrongsheng": 15, "yihdu": 6, "bijiaxihh": 3, "rosierao": 8},
+                approval_count=1,
+            )
+            self.assertEqual(pick_med2, ["bijiaxihh"])
         finally:
             mod.load_reviewer_config = orig_cfg
 

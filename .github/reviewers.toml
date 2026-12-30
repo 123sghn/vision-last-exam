@@ -49,7 +49,7 @@ required_approvals = 1
 # automatically takes 2nd review after 1/2 approval; single-reviewer domains hold at 1/2).
 [domains]
 phys      = ["lijm48", "tongxuluo"]              # D01 Physical Sciences
-med       = ["WangRongsheng"]                    # D02 Clinical Medicine (2nd reviewer TBD)
+med       = ["WangRongsheng"]                    # D02 Clinical Medicine (1st review)
 bio       = ["hxwxss", "haideraltahan"]          # D03 Life Sciences & Agri-Food
 ind       = ["lijm48", "haideraltahan"]          # D04 Industrial Engineering
 geo       = ["Qiming-Zhu", "joeyyhu"]            # D05 Civil & Earth Sciences
@@ -60,3 +60,7 @@ music     = ["bijiaxihh", "YihDu"]               # D09 Music & Acoustics
 art       = ["rosierao", "tongxuluo"]            # D10 Arts & Media
 comm      = ["satsuki2486441738", "hongxing-pan"] # D11 Human Communication
 forensics = ["satsuki2486441738", "hongxing-pan"] # D12 Forensics & Authentication
+
+# Optional dedicated 2nd-review pools (used automatically once a PR reaches 1/2 approval)
+[domain_second_reviewers]
+med       = ["YihDu", "bijiaxihh", "rosierao"]   # D02 2nd review balanced across 3 reviewers

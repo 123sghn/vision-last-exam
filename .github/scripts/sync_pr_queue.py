@@ -171,6 +171,10 @@ def configured_reviewer_logins() -> set[str]:
         for u in pool or []:
             if str(u).strip():
                 handles.add(str(u).strip().lower())
+    for pool in (cfg.get("domain_second_reviewers") or {}).values():
+        for u in pool or []:
+            if str(u).strip():
+                handles.add(str(u).strip().lower())
     return handles
 
 
@@ -231,6 +235,16 @@ def domain_pool_for_task(task_id: str, category: str | None = None, cfg: dict | 
     data = load_reviewer_config() if cfg is None else cfg
     prefix = task_id.split("-")[0]
     raw = (data.get("domains") or {}).get(prefix) or []
+    return [str(u).strip() for u in raw if str(u).strip()]
+
+
+def domain_second_pool_for_task(task_id: str, category: str | None = None, cfg: dict | None = None) -> list[str]:
+    """Return optional dedicated 2nd-review pool for a task prefix (disabled for `task-fix`)."""
+    if category == "task-fix" or not task_id:
+        return []
+    data = load_reviewer_config() if cfg is None else cfg
+    prefix = task_id.split("-")[0]
+    raw = (data.get("domain_second_reviewers") or {}).get(prefix) or []
     return [str(u).strip() for u in raw if str(u).strip()]
 
 
@@ -604,6 +618,7 @@ def pick_reviewers(
     category: str | None = None,
     workloads: dict[str, int] | None = None,
     pending_workloads: dict[str, int] | None = None,
+    approval_count: int = 0,
 ) -> list[str]:
     if count is not None and count <= 0:
         return []
@@ -614,10 +629,24 @@ def pick_reviewers(
     cat_pool = list((cfg.get("categories") or {}).get(category or "") or [])
     base_pool = cat_pool if cat_pool else list(cfg.get("default") or [])
     domain_pool = domain_pool_for_task(task_id, category=category, cfg=cfg)
-    # Strict domain scoping: when a non-empty `[domains].<prefix>` pool is configured for
-    # `new-task` PRs, route exclusively within that domain pool (never spill over into
-    # unrelated global reviewers when a domain has only 1 reviewer or a member hits cap).
-    raw_pool: list[str] = domain_pool if domain_pool else base_pool
+    second_pool = domain_second_pool_for_task(task_id, category=category, cfg=cfg)
+    # Strict domain scoping:
+    # - Once 1/2 approval is reached and `[domain_second_reviewers].<prefix>` is configured,
+    #   prefer that dedicated 2nd-review pool (falling back to primary `domain_pool` only if
+    #   everyone in the 2nd pool is excluded/author).
+    # - For 1st review (approval_count == 0), use `domain_pool` (with `second_pool` as
+    #   in-domain fallback if the sole 1st reviewer is the PR author).
+    # - Never spill over into unrelated global reviewers when a domain pool is configured.
+    if domain_pool or second_pool:
+        if approval_count >= 1 and second_pool:
+            primary_dom = second_pool
+            raw_pool: list[str] = second_pool + [u for u in domain_pool if u.lower() not in {s.lower() for s in second_pool}]
+        else:
+            primary_dom = domain_pool
+            raw_pool = domain_pool + [u for u in second_pool if u.lower() not in {d.lower() for d in domain_pool}]
+    else:
+        primary_dom = []
+        raw_pool = base_pool
     caps = reviewer_max_workloads(cfg)
     excluded = {pr_author.lower()} | {u.lower() for u in (exclude or set())}
     candidates: list[str] = []
@@ -636,7 +665,7 @@ def pick_reviewers(
         return []
     take = len(candidates) if count is None else min(count, len(candidates))
     if pending_workloads or workloads:
-        domain_low = {str(u).strip().lower() for u in domain_pool}
+        domain_low = {str(u).strip().lower() for u in primary_dom}
         if pending_workloads:
             ordered = sorted(
                 candidates,
@@ -1720,6 +1749,7 @@ def handle_pr(
             category=category_label,
             workloads=workloads,
             pending_workloads=pending_loads,
+            approval_count=approval_count,
         )
         candidates = prior_candidates + fresh_candidates
         for rev in candidates:
