@@ -1,0 +1,14 @@
+Satellite imagery: NASA EOSDIS Global Imagery Browse Services (GIBS),
+Terra MODIS Corrected Reflectance, True Color. NASA Earth science imagery.
+https://www.earthdata.nasa.gov/data/tools/worldview
+https://gibs.earthdata.nasa.gov/wmts/epsg3413/best/1.0.0/WMTSCapabilities.xml
+Changes: common grid crop, grayscale conversion, unlabeled quarter turns.
+
+Independent position observations: International Arctic Buoy Programme,
+University of Washington, Data Products C, 2020. MOSAiC network.
+https://iabp.apl.uw.edu/Data_Products/C/C2020
+https://iabp.apl.uw.edu/TABLES/ArcticTable_2019.txt
+Station metadata are used for selection. Only derived grid positions,
+integer ordering and displacement statistics are included. No rights to
+third-party observations are inferred from NASA imagery terms.
+No endorsement by NASA, IABP or the MOSAiC investigators is implied.

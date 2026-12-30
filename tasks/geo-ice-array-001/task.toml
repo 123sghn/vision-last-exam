@@ -1,0 +1,38 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/geo-ice-array-001"
+version = "0.1.0"
+description = "Recover an Arctic buoy array from undated drift maps and measure where the ice pulled apart."
+keywords = ["vle", "vision", "sea ice", "photogrammetry", "deformation"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D05 Civil & Earth Sciences"
+capability = "III. Super-Decoding"
+modality = "multi_image"
+source_platform = "NASA Earthdata GIBS and International Arctic Buoy Programme"
+source_id = "Terra MODIS EPSG3413 true color, 2020 days 108,113,115,117,125 / IABP C2020 MOSAiC noon positions"
+source_license = "Public-Domain-US-Government"
+face_policy = "strict_zero_face"
+audio_removed = true
+image_count = 5
+image_resolution = "1024x1024"
+reward_rule = "Exact assignment and orientation of all three sheets, pooled root mean square Euclidean error at most 3 pixels inclusive, over 99 relative displacements."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"

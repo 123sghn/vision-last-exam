@@ -1,0 +1,20 @@
+[
+  {
+    "run": "first",
+    "raw_sha256": "0065e2067d71686d9f0456eac4e99eff4a26186b0a592f37ee23b43e2f70ab60",
+    "old_score": 0,
+    "converted_reward": 1,
+    "rms": 1.9587617799430272,
+    "max": 15.022017544625955,
+    "within8": 98
+  },
+  {
+    "run": "second",
+    "raw_sha256": "09f76553c8cdbce8a99fc7f16dc5234b7fea6d0d08fe4e267b11bc015bbfd020",
+    "old_score": 0,
+    "converted_reward": 1,
+    "rms": 2.0605120600364057,
+    "max": 17.18279133647528,
+    "within8": 98
+  }
+]
