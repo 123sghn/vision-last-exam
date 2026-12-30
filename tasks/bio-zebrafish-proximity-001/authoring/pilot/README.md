@@ -1,13 +1,14 @@
-# Local pilot on the packaged input
+# Blind trials on the revised task
 
-2026-12-29. GPT-6 via Codex. One fresh solving context with the final English instruction and video. The local command environment disabled network access, excluded the rest of this project and supplied a writable working directory in place of /workspace. The solver could run Python, NumPy, OpenCV and FFmpeg and inspect extracted frames. It had no reference files or grading feedback.
+Each configuration made one attempt in a fresh Codex context. Only [these inputs](inputs.sha256) were supplied, as `instruction.md` and `input.mp4` in a local working directory standing in for `/workspace`. The shell ran under a macOS sandbox with networking denied and other project files excluded. Both sessions could run Python, NumPy, SciPy, OpenCV and FFmpeg and inspect extracted images. Web retrieval was excluded (`web_search = 0`). The solvers had no grader feedback, reference solution, source annotations or previous conversation.
 
-[Recorded answer](final_input.json) · [Input hashes](inputs.sha256) · **Reward 1**
+| Configuration and original submission | Reward | Method reported after submission |
+|---|---:|---|
+| [GPT-6 Astra](first.json) | 1/1 | Tracked heads overhead and checked depth and identity using the front view. Flagged uncertainty near overlaps. |
+| [GPT-6.2 Astra](second.json) | 1/1 | Tracked heads in both panels, evaluated all 120 orders and checked the winner under several perspective corrections. |
 
-The pilot followed the labeled heads in synchronized views and inspected the closest passes. Its pair list and depth directions agree with the independent XYZ reconstruction. The solver reported uncertainty from camera perspective.
+The task's `tests/test.sh` scored the saved responses after submission. Each row is a single example. Model names identify the selected configurations. The underlying service builds were not independently verified. These were offline Codex sessions with a soft time budget, separate from the Harbor oracle and nop checks. Two runs cannot estimate pass rates or establish a gap between models.
 
-The solver followed both views and checked close passes at full resolution. It recovered all pairs and directions despite projection error. Intersecting the two clip-wide proximity lists still includes a spurious pair. A simpler simultaneous max-projection test can also succeed given labeled heads, so difficulty mainly concerns cross-view identity and depth reasoning.
+## Previous version
 
-One separate text-only session received the four proposed prompts without media. Its [guess for this prompt](prompt_only.json) received 0. There are no auxiliary JSON, text or coordinate files alongside the video, so the no-media metadata condition uses exactly the same information. Its score is the same observation, not a second independent run.
-
-The files are final responses and reproducibility notes. No private model reasoning is included. Scores were obtained by passing the saved responses to the local task verifier. These are single local probes. They give no estimate of pass rates or trained-human difficulty.
+The [previous prompt and evidence](https://github.com/123sghn/vision-last-exam/tree/09e5ee1a81129137e0f3524c30d4b0710c12d6ff/tasks/bio-zebrafish-proximity-001) had one successful video pilot and a separate text-only control. Two more runs on that version also scored 1/1 each ([GPT-6 Astra](previous-first.json), [GPT-6.2 Astra](previous-second.json)). They were scored against the previous verifier and are excluded from the revised results.

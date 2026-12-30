@@ -3,9 +3,9 @@ artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
 
 [task]
 name = "vle/bio-zebrafish-proximity-001"
-version = "0.1.0"
-description = "Recover near encounters and depth order in synchronized overhead and front recordings of zebrafish."
-keywords = ["vle", "vision", "animal-tracking", "depth-order", "multiview-geometry"]
+version = "0.2.0"
+description = "Recover the closest time-ordered circuit of sustained 3D encounters among five zebrafish in two synchronized views."
+keywords = ["vle", "vision", "animal-tracking", "multiview-geometry", "temporal-optimization"]
 
 [metadata]
 benchmark = "Vision's Last Exam (VLE)"
@@ -17,10 +17,10 @@ source_id = "3D-ZeF20 / train / ZebraFish-04"
 source_license = "CC-BY-NC-SA-3.0"
 face_policy = "strict_zero_face"
 audio_removed = true
-video_resolution = "1120x1404"
-video_fps = 24.0
-video_duration_sec = 17.0
-reward_rule = "Exact set of directed pairs at distances strictly below 4 cm, nearer the surface first. Pair list order is irrelevant."
+video_resolution = "1080x1320"
+video_fps = 12.0
+video_duration_sec = 37.166667
+reward_rule = "Exact ordered array of five labels minimizing total 3D RMS distance over five successive nonoverlapping 30-frame windows, including the return leg."
 
 [agent]
 timeout_sec = 5400

@@ -1,103 +1,134 @@
-"""Estimate head separations from the two recorded views, using visual landmarks."""
-import json
-import sys
-from itertools import combinations
-from pathlib import Path
+"""Track corresponding head patches and optimize a chronological circuit."""
 
-import cv2
+from pathlib import Path
+import json
+from itertools import permutations
+import sys
+
+import cv2 as cv
 import numpy as np
 
-
-# Manually read keyframes, in screen pixels, to resolve identity across turns
-# and overlaps. Each row follows A through E. Entries contain overhead (x, y)
-# and front (x, y) coordinates. Frame indices count from zero in input.mp4.
-LANDMARKS = {
-    48: [(543, 221, 554, 1020), (373, 388, 426, 850), (523, 395, 551, 810),
-         (233, 593, 256, 859), (494, 614, 517, 812)],
-    98: [(480, 187, 493, 1114), (220, 344, 301, 824), (542, 489, 565, 828),
-         (318, 580, 333, 839), (540, 610, 565, 797)],
-    126: [(446, 171, 465, 1158), (148, 341, 241, 821), (468, 500, 495, 861),
-          (360, 602, 375, 815), (582, 567, 599, 811)],
-    160: [(419, 149, 440, 1190), (154, 480, 215, 826), (429, 525, 457, 874),
-          (423, 606, 440, 812), (656, 499, 664, 821)],
-    220: [(411, 232, 420, 1264), (237, 563, 261, 838), (392, 551, 419, 875),
-          (568, 572, 584, 822), (795, 392, 779, 850)],
-    264: [(409, 267, 412, 1281), (323, 591, 342, 855), (336, 550, 358, 913),
-          (707, 519, 717, 856), (872, 418, 849, 866)],
-    310: [(394, 304, 395, 1291), (478, 592, 494, 845), (297, 550, 314, 921),
-          (826, 558, 834, 874), (936, 471, 922, 876)],
-    364: [(397, 371, 391, 1290), (618, 597, 636, 860), (278, 440, 316, 867),
-          (914, 593, 928, 908), (951, 584, 973, 954)],
-    406: [(404, 409, 395, 1292), (738, 553, 743, 860), (278, 302, 340, 845),
-          (958, 569, 972, 916), (875, 549, 913, 1003)],
+# Coarse paired pixel landmarks in A-E order, measured in each panel
+# separately from its top left, before downsampling. See authoring/verify.py
+# for the 2D annotation source and rounding. Time zero follows the title.
+KEYS = {
+    0: [
+        [336, 468, 348, 84],
+        [432, 480, 456, 132],
+        [336, 228, 408, 108],
+        [192, 432, 216, 96],
+        [228, 264, 288, 60],
+    ],
+    90: [
+        [564, 480, 588, 144],
+        [420, 420, 432, 204],
+        [240, 492, 228, 108],
+        [408, 516, 420, 60],
+        [168, 372, 204, 60],
+    ],
+    180: [
+        [648, 504, 684, 120],
+        [360, 228, 396, 216],
+        [624, 312, 672, 108],
+        [672, 504, 720, 84],
+        [204, 504, 180, 72],
+    ],
+    270: [
+        [348, 492, 360, 108],
+        [576, 240, 612, 84],
+        [708, 420, 744, 120],
+        [756, 204, 780, 132],
+        [456, 504, 480, 72],
+    ],
+    360: [
+        [504, 516, 540, 72],
+        [504, 444, 540, 144],
+        [264, 408, 288, 84],
+        [504, 108, 516, 468],
+        [732, 408, 780, 96],
+    ],
+    409: [
+        [756, 432, 804, 120],
+        [432, 456, 444, 180],
+        [408, 504, 420, 120],
+        [492, 204, 492, 552],
+        [912, 336, 936, 132],
+    ],
 }
 
 
-def bar_width(image, y):
-    # Endpoint ticks extend vertically past the thin yellow line.
-    band = image[y - 12:y + 13, 900:]
-    b, g, r = cv2.split(band)
-    yellow = (r > 190) & (g > 165) & (b < 175)
-    ticks = np.flatnonzero(yellow.sum(axis=0) > 10)
-    left, right = np.split(ticks, [np.argmax(np.diff(ticks)) + 1])
-    return right.mean() - left.mean()
-
-
-def follow(frames, start):
-    # Track ten patches simultaneously in the stacked grayscale images.
-    points = np.float32(LANDMARKS[start]).reshape(-1, 2)
-    path = [points]
-    for prev, curr in zip(frames, frames[1:]):
-        points, status, _ = cv2.calcOpticalFlowPyrLK(
-            prev, curr, points, None, winSize=(31, 31), maxLevel=2
+def frames(path):
+    cv.setNumThreads(1)
+    cap = cv.VideoCapture(str(path))
+    for _ in range(36):
+        assert cap.grab()
+    data = []
+    for _ in range(410):
+        ok, f = cap.read()
+        assert ok
+        # Place the two views in a single grayscale buffer.
+        both = np.vstack([f[y : y + 588, 15:1065] for y in (62, 718)])
+        data.append(
+            cv.cvtColor(
+                cv.resize(both, (525, 588), interpolation=cv.INTER_AREA),
+                cv.COLOR_BGR2GRAY,
+            )
         )
-        if not status.all():
-            raise RuntimeError("Lost a head landmark")
-        path.append(points)
-    return np.stack(path).reshape(-1, 5, 4)
+    cap.release()
+    return data
 
 
-def measure(filename):
-    video = cv2.VideoCapture(str(filename))
-    frames = []
-    # Skip the freeze, then retain one copy of each slow-motion frame.
-    for t in range(max(LANDMARKS) + 1):
-        ok, image = video.read()
-        if not ok:
-            raise RuntimeError("Could not decode input.mp4")
-        if t == 0:
-            top, front = (bar_width(image, y) for y in (36, 706))
-        if t < min(LANDMARKS) or t % 2:
-            continue
-        frames.append(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
-    video.release()
-
-    # Blend forward and backward tracks inside each landmark interval.
-    trajectory = []
-    keys = sorted(LANDMARKS)
-    for a, b in zip(keys, keys[1:]):
-        section = frames[(a - keys[0]) // 2:(b - keys[0]) // 2 + 1]
-        forward = follow(section, a)
-        backward = follow(section[::-1], b)[::-1]
-        u = np.linspace(0, 1, len(section))[:, None, None]
-        trajectory.extend(((1 - u) * forward + u * backward)[:-1])
-    trajectory.append(LANDMARKS[keys[-1]])
-    return np.array(trajectory)[:, :, [0, 1, 3]] * (4 / np.array([top, top, front]))
+def follow(images, pts):
+    offset = np.float32([0, 0, 0, 588])
+    p = ((np.float32(pts) + offset) / 2).reshape(-1, 2)
+    values = [p]
+    for a, b in zip(images, images[1:]):
+        q, ok, _ = cv.calcOpticalFlowPyrLK(a, b, p, None, winSize=(19, 19), maxLevel=2)
+        p = np.where(
+            ok.astype(bool) & (np.linalg.norm(q - p, axis=1, keepdims=True) < 25), q, p
+        )
+        values.append(p)
+    return 2 * np.stack(values).reshape(-1, 5, 4) - offset
 
 
-def solve(heads):
-    result = []
-    for i, j in combinations(range(5), 2):
-        delta = heads[:, i] - heads[:, j]
-        distances = np.linalg.norm(delta, axis=1)
-        k = np.argmin(distances)
-        if distances[k] < 4:
-            first, second = (i, j) if delta[k, 2] < 0 else (j, i)
-            result.append("ABCDE"[first] + "ABCDE"[second])
-    return sorted(result)
+def tracks(images, keys):
+    path = []
+    indices = sorted(keys)
+    for a, b in zip(indices, indices[1:]):
+        seq = images[a : b + 1]
+        forward = follow(seq, keys[a])
+        backward = follow(seq[::-1], keys[b])[::-1]
+        t = np.linspace(0, 1, b - a + 1)[:, None, None]
+        path.extend(((1 - t) * forward + t * backward)[:-1])
+    path.append(keys[indices[-1]])
+    return np.array(path)
+
+
+def circuit(xy):
+    # Orthographic approximation using the two 4 cm bars.
+    xyz = xy[:, :, [0, 1, 3]] * 4 / [154, 154, 156]
+    delta = xyz[:, :, None, :] - xyz[:, None, :, :]
+    d2 = (delta**2).sum(axis=3)
+    c = np.cumsum(d2, axis=0)
+    c = np.concatenate([np.zeros_like(c[:1]), c])
+    rms = np.sqrt((c[30:] - c[:-30]) / 30)
+    order = np.array(list(permutations(range(5))))
+    # Each column describes one order. At step k the row number is
+    # the possible start frame of that leg, offset by k*30 frames.
+    cost = rms[:, order[:, 0], order[:, 1]]
+    for k in range(1, 5):
+        best = np.minimum.accumulate(cost, axis=0)
+        cost = best[:-30] + rms[30 * k :, order[:, k], order[:, (k + 1) % 5]]
+    score = cost.min(axis=0)
+    rank = score.argsort()
+    return (
+        ["ABCDE"[j] for j in order[rank[0]]],
+        score[rank[0]],
+        score[rank[1]] - score[rank[0]],
+    )
 
 
 if __name__ == "__main__":
-    workspace = Path(sys.argv[1])
-    heads = measure(workspace / "input.mp4")
-    (workspace / "answer.json").write_text(json.dumps(solve(heads)) + "\n")
+    work = Path(sys.argv[1])
+    result, _, _ = circuit(tracks(frames(work / "input.mp4"), KEYS))
+    (work / "answer.json").write_text(json.dumps(result) + "\n", encoding="utf8")

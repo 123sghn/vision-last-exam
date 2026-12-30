@@ -17,9 +17,7 @@ def invalid_constant(_):
 
 
 def matches(answer, truth):
-    return (isinstance(answer, list) and len(answer) == len(truth)
-            and all(type(x) is str for x in answer)
-            and sorted(answer) == sorted(truth))
+    return answer == truth
 
 
 def assess(path, truth):
