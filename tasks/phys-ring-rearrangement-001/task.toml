@@ -1,0 +1,39 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/phys-ring-rearrangement-001"
+version = "0.1.0"
+description = "Find where neighboring rings depart most from a common local deformation across a shear cycle."
+keywords = ["vle", "vision", "strain", "granular matter", "nonaffine motion"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D01 Physical Sciences"
+capability = "II. Hyper-Capacity"
+modality = "silent_video"
+source_platform = "Zenodo"
+source_id = "10.5281/zenodo.10961344, gamma0_040_Phi_100, cycle 1"
+source_license = "CC-BY-4.0"
+face_policy = "strict_zero_face"
+audio_removed = true
+video_resolution = "4000x1000"
+video_fps = 12.0
+video_duration_sec = 16.0
+reward_rule = "First-exposure position of the maximum nonaffine residual, within 24 pixels Euclidean distance inclusive."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"

@@ -1,0 +1,56 @@
+[
+  {
+    "threshold": 13,
+    "drift": true,
+    "error_px": {
+      "total_motion": 799.4700166420932,
+      "relative_motion": 952.7934097225557,
+      "affine_residual": 952.7934097225557
+    }
+  },
+  {
+    "threshold": 18,
+    "drift": true,
+    "error_px": {
+      "total_motion": 799.8168126680135,
+      "relative_motion": 1.5563328645456476,
+      "affine_residual": 1.5563328645456476
+    }
+  },
+  {
+    "threshold": 21,
+    "drift": true,
+    "error_px": {
+      "total_motion": 799.8449162252842,
+      "relative_motion": 1.3837614456080851,
+      "affine_residual": 1.3837614456080851
+    }
+  },
+  {
+    "threshold": 25,
+    "drift": true,
+    "error_px": {
+      "total_motion": 799.917398017681,
+      "relative_motion": 1.3589541688040536,
+      "affine_residual": 1.3589541688040536
+    }
+  },
+  {
+    "threshold": 30,
+    "drift": true,
+    "error_px": {
+      "total_motion": 799.6455623011168,
+      "relative_motion": 1.1917518259367381,
+      "affine_residual": 1.1917518259367381
+    }
+  },
+  {
+    "threshold": 21,
+    "drift": false,
+    "error_px": {
+      "total_motion": 1303.6074143118828,
+      "relative_motion": 464.9845134227797,
+      "affine_residual": 464.9845134227797
+    }
+  }
+]

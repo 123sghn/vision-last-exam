@@ -1,0 +1,24 @@
+[
+  {
+    "model": "gpt-6-astra",
+    "run": "first",
+    "reward": 1,
+    "input_manifest_sha256": "d796753ecd8f2e8eb90e687e1cf0566b890151d419ab7a3e3cb670fe758bf6ee",
+    "answer_sha256": "a26ab00c346a1e3e1b66a8d7193ce9bf596dcb33b19be1d5815f120f2eac3bea",
+    "details": {
+      "distance_px": 1.3037,
+      "summary": "center error 1.30 px"
+    }
+  },
+  {
+    "model": "gpt-6.2-astra",
+    "run": "second",
+    "reward": 1,
+    "input_manifest_sha256": "d796753ecd8f2e8eb90e687e1cf0566b890151d419ab7a3e3cb670fe758bf6ee",
+    "answer_sha256": "7af458095f8d3d7181451ad1b7e659ff9b58a6a2021cde622a82da190b1a0fea",
+    "details": {
+      "distance_px": 0.4016,
+      "summary": "center error 0.40 px"
+    }
+  }
+]
