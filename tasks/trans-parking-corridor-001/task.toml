@@ -1,0 +1,39 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/trans-parking-corridor-001"
+version = "0.1.0"
+description = "Move three parked cars to widen the tightest of eleven passages in a stereo drive and measure its width."
+keywords = ["vle", "vision", "transport", "stereo", "clearance"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D06 Transportation & Aerospace"
+capability = "III. Super-Decoding"
+modality = "silent_video"
+source_platform = "KITTI Vision Benchmark Suite"
+source_id = "Tracking training sequence 0009, images 62 through 250, step 2, stereo cameras 02 and 03"
+source_license = "CC-BY-NC-SA-3.0"
+face_policy = "strict_zero_face"
+audio_removed = true
+video_resolution = "1242x748"
+video_fps = 5.0
+video_duration_sec = 20.0
+reward_rule = "Move three cars while keeping both sides populated. The bottleneck must be within 0.55 m of optimal and its estimate within 0.55 m of the selected set’s bottleneck, both inclusive."
+
+[agent]
+timeout_sec = 7200
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"

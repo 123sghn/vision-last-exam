@@ -1,0 +1,26 @@
+[
+  {
+    "model": "gpt-6-astra",
+    "run": "first",
+    "reward": 1,
+    "input_manifest_sha256": "a341a051b4cc43ee204c924196e9c0a90a0ff0b436cf2de7534053d0f7236fb5",
+    "answer_sha256": "5ae01541a826d1108dee6e005feebf604b1cebd6e27ddf337b1c87ccbcde3d3d",
+    "details": {
+      "gap_m": 0.0,
+      "error_m": 0.10050873547294614,
+      "summary": "bottleneck gap 0.000 m, width error 0.101 m"
+    }
+  },
+  {
+    "model": "gpt-6.2-astra",
+    "run": "second",
+    "reward": 1,
+    "input_manifest_sha256": "a341a051b4cc43ee204c924196e9c0a90a0ff0b436cf2de7534053d0f7236fb5",
+    "answer_sha256": "0f0757f81a825200f6b44ef05dbfefcc786fa745bf6bb27fa712ceb0c37559c1",
+    "details": {
+      "gap_m": 0.0,
+      "error_m": 0.08050873547294657,
+      "summary": "bottleneck gap 0.000 m, width error 0.081 m"
+    }
+  }
+]
