@@ -1,0 +1,38 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/art-crochet-aperture-001"
+version = "0.1.0"
+description = "Use an ordered stack of real micro-CT slices to find the axis with the most whole units of clearance through a crochet loop."
+keywords = ["vle", "vision", "crochet", "geometry", "tomography"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D10 Arts & Media"
+capability = "II. Hyper-Capacity"
+modality = "multi_image"
+source_platform = "Zenodo"
+source_id = "10.5281/zenodo.22822228, CT2Yarn, C_chain_stiches.nrrd, data-processed-v1"
+source_license = "CC-BY-4.0"
+face_policy = "strict_zero_face"
+audio_removed = true
+image_count = 99
+image_resolution = "297x462"
+reward_rule = "One axis attaining the largest whole-number clearance from yarn sites. Accept every maximizing axis on the stated lattice."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"

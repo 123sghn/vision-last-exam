@@ -1,0 +1,24 @@
+[
+  {
+    "model": "gpt-6-astra",
+    "run": "first",
+    "reward": 1,
+    "input_manifest_sha256": "687ee6dbb40c1c7374ce1426d8ed689b7f90a7a241c42e316d66276b0ad4985a",
+    "answer_sha256": "f5d66233c9ebab6df27d336f7e6b15cf2c90d0e950ad9bc852956e33ee7168f8",
+    "details": {
+      "maximizing": true,
+      "summary": "maximizing axis"
+    }
+  },
+  {
+    "model": "gpt-6.2-astra",
+    "run": "second",
+    "reward": 1,
+    "input_manifest_sha256": "687ee6dbb40c1c7374ce1426d8ed689b7f90a7a241c42e316d66276b0ad4985a",
+    "answer_sha256": "a664a2c818324616401d3ecfd1a995a656718194913c24afdcd7e4c2395f10be",
+    "details": {
+      "maximizing": true,
+      "summary": "maximizing axis"
+    }
+  }
+]
