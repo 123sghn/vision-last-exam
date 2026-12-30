@@ -1,0 +1,39 @@
+schema_version = "1.4"
+artifacts = [{ source = "/workspace/answer.json", destination = "answer.json" }]
+
+[task]
+name = "vle/sport-ball-restoration-001"
+version = "0.1.0"
+description = "Estimate camera motion around missing regions and recover the ball path across two rallies."
+keywords = ["vle", "vision", "volleyball", "trajectory repair", "moving camera"]
+
+[metadata]
+benchmark = "Vision's Last Exam (VLE)"
+domain = "D07 Competitive Sports"
+capability = "III. Super-Decoding"
+modality = "silent_video"
+source_platform = "Zenodo"
+source_id = "10.5281/zenodo.21303900, UVY volley_V03, two passages"
+source_license = "CC-BY-4.0"
+face_policy = "public_video_exception"
+audio_removed = true
+video_resolution = "1280x720"
+video_fps = 30.0
+video_duration_sec = 13.4
+reward_rule = "One pooled root mean square Euclidean error of at most 15 pixels over 195 hidden centers in the image."
+
+[agent]
+timeout_sec = 5400
+
+[environment]
+build_timeout_sec = 900
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+workdir = "/workspace"
+network_mode = "public"
+
+[verifier]
+timeout_sec = 120
+environment_mode = "shared"
+user = "root"
