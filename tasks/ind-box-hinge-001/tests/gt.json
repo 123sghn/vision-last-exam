@@ -1,8 +1,4 @@
 {
-  "tape": "DC",
-  "wall": "A",
-  "install": "CD",
-  "remove": "DC",
-  "mallet": "AC",
-  "corner": "CB"
+  "walls": "ABCE",
+  "hinge": "CE"
 }

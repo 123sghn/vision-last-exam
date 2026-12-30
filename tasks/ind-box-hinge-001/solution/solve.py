@@ -1,8 +1,9 @@
-"""Replay the observed rigid motions of the wall frame.
+"""Read the sanding tags, reconstruct the joins and replay the turns.
 
-The opening labels are read from pixels. Turn directions and tool positions
+The sanding labels are read from pixels. Turn directions and tool positions
 are transcribed from the supplied view. See authoring/README.md for the corresponding frames.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -17,16 +18,28 @@ def rotate(pose, cycle):
 
 
 # N and S are far from and near the camera. U and D are above and below.
-AWAY = "UNDS"       # tilt top away from camera
-TOWARD = "USDN"     # tilt top toward camera
+AWAY = "UNDS"  # tilt top away from camera
+TOWARD = "USDN"  # tilt top toward camera
 CLOCKWISE = "NESW"  # as seen from overhead
 COUNTER = "NWSE"
 
 
 def reconstruct(labels, lid_turn=COUNTER, mallet_turn=CLOCKWISE):
-    # At the freeze the tabs for the base point toward the camera.
-    start = dict(zip("UEDW", labels))
-    start.update(N="lid", S="base")
+    # Stack bottom to top in order of deposits after sanding. Set aside the
+    # square base. Two arms attach to opposite ends of the first crosspiece.
+    stack = list(labels)
+    base = stack.pop()
+    first_arm = stack.pop()
+    crosspiece = stack.pop()
+    second_arm = stack.pop()
+    closing = stack.pop()
+
+    # After the tap and turn the first arm faces the viewer, the second
+    # faces the worker. The last loose wall closes the gap from above.
+    closed = dict(U=closing, D=crosspiece, N=second_arm, S=first_arm, W=base, E="lid")
+    # At the next turn, the near face comes up and the top moves left.
+    start = rotate(rotate(closed, "SUW"), "DEN")
+    assert start["S"] == base and start["N"] == "lid"
     fit = rotate(start, AWAY)
     # The base turns away through the vertical position, left/right preserved.
     upright = rotate(rotate(fit, AWAY), AWAY)
@@ -40,7 +53,7 @@ def reconstruct(labels, lid_turn=COUNTER, mallet_turn=CLOCKWISE):
     # The base comes up. A second yaw happens between bouts of hammering.
     first = rotate(teardown, TOWARD)
     second = rotate(first, mallet_turn)
-    assert first["U"] == second["U"] == "base"
+    assert first["U"] == second["U"] == base
     # The near wall becomes the left jamb. The right wall rises to the top.
     standing = rotate(rotate(second, "SWD"), "EUN")
 
@@ -48,41 +61,37 @@ def reconstruct(labels, lid_turn=COUNTER, mallet_turn=CLOCKWISE):
         return "".join(pose[slot] for slot in positions)
 
     return {
-        "tape": read(taped, "WE"),       # first strip left, second right
-        "wall": read(assembly, "U"),     # seam at top of vertical lid
-        "install": read(assembly, "EW"),
-        "remove": read(teardown, "WE"),
-        "mallet": read(first, "S") + read(second, "S"),
-        "corner": read(standing, "WU"),
+        "walls": read(standing, "UEDW"),
+        "hinge": read(assembly, "UE"),
     }
 
 
-def opening_labels(path):
+def sanding_labels(path):
     import cv2 as cv
     import numpy as np
 
     cap = cv.VideoCapture(str(path))
-    ok, frame = cap.read()
-    cap.release()
-    assert ok
-    # Coarse centroids in upper, right, lower, left image order.
-    patches = [(405, 51), (596, 238), (378, 390), (240, 206)]
-    # OpenCV font rasterization varies across releases. Use the original alphabet.
-    sheet = cv.imread(str(Path(__file__).with_name("glyphs.png")), cv.IMREAD_GRAYSCALE)
+    alphabet = cv.imread(
+        str(Path(__file__).with_name("glyphs.png")), cv.IMREAD_GRAYSCALE
+    )
     letters = []
-    for x, y in patches:
-        observed = np.min(frame[y-16:y+17, x-16:x+17], axis=-1)
-        scores = {}
-        for c, template in zip("ABCD", np.hsplit(sheet, 4)):
-            scores[c] = cv.matchTemplate(observed, template, cv.TM_CCOEFF_NORMED).item()
-        label = max(scores, key=scores.get)
-        assert scores[label] > 0.85
-        letters.append(label)
-    assert len(set(letters)) == 4
-    return "".join(letters)
+    for n in [100, 256, 402, 608, 824]:
+        cap.set(cv.CAP_PROP_POS_FRAMES, n)
+        ok, image = cap.read()
+        assert ok
+        patch = cv.cvtColor(image[:38, 410:462], cv.COLOR_BGR2GRAY)
+        scores = [
+            cv.matchTemplate(patch, g, cv.TM_CCOEFF_NORMED).max()
+            for g in np.hsplit(alphabet, 5)
+        ]
+        assert max(scores) > 0.85
+        letters.append("ABCDE"[int(np.argmax(scores))])
+    cap.release()
+    assert len(set(letters)) == 5
+    return letters
 
 
 if __name__ == "__main__":
     workspace = Path(sys.argv[1])
-    answer = reconstruct(opening_labels(workspace / "input.mp4"))
+    answer = reconstruct(sanding_labels(workspace / "input.mp4"))
     (workspace / "answer.json").write_text(json.dumps(answer) + "\n", encoding="utf-8")

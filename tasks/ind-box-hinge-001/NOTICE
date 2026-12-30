@@ -2,7 +2,7 @@ Jiayun Zhang, Petr Byvshev and Yu Xiao (2020). A video dataset for wooden box
 assembly. https://doi.org/10.5281/zenodo.4047982
 03_noglove_cam1_720.mp4 and 03_noglove_cam2_720.mp4.
 
-Changes include cropping, masking, resizing, adding opening letter labels,
+Changes include cropping, masking, resizing, adding five labeled sanding freezes,
 retiming and removing sound. Additional cropped views are used for verification.
 
 CC-BY-4.0   https://creativecommons.org/licenses/by/4.0/
