@@ -815,7 +815,7 @@ class AiPrescreenTests(unittest.TestCase):
 
     def test_same_domain_v02_and_open_prs_surfaces_cross_pr_context(self):
         def fake_api(endpoint, env, paginate=False, method="GET", payload=None):
-            if endpoint.endswith("/contents/tasks?ref=v0.2"):
+            if endpoint.endswith("/contents/tasks?ref=v0.2-candidates"):
                 return [
                     {"name": "sport-airhockey-blackout-001", "type": "dir"},
                     {"name": "comm-kuzushiji-transcription-001", "type": "dir"},
@@ -932,6 +932,48 @@ class AiPrescreenTests(unittest.TestCase):
         self.assertFalse(closed_hold)
         self.assertTrue(any(m == "POST" and ep.endswith("/issues/361/labels") and payload == {"labels": ["design-todo"]} for m, ep, payload in calls))
         self.assertFalse(any(m == "PATCH" and ep.endswith("/pulls/361") for m, ep, _ in calls))
+
+    def test_bot_requested_reviewer_does_not_block_prescreen_eligibility(self):
+        good_body = (
+            "## Solvability\nEvery target is directly observable in frame 12.\n"
+            "## Frontier Eval\nGPT-6.3 Astra xhigh scored 0/1 (reward=0) in airgapped Harbor run.\n"
+        )
+        new_files = [
+            {"filename": "tasks/phys-demo-999/task.toml", "status": "added"},
+            {"filename": "tasks/phys-demo-999/instruction.md", "status": "added"},
+        ]
+
+        def make_api(req_reviewers):
+            def _api(endpoint, env, paginate=False, method="GET", payload=None):
+                if endpoint.endswith("/pulls/561"):
+                    return {
+                        "number": 561,
+                        "state": "open",
+                        "draft": False,
+                        "body": good_body,
+                        "user": {"login": "alice"},
+                        "labels": [{"name": "new-task"}],
+                        "requested_reviewers": req_reviewers,
+                    }
+                if endpoint.endswith("/pulls/561/files?per_page=100"):
+                    return new_files
+                if endpoint.endswith("/pulls/561/reviews?per_page=100"):
+                    return []
+                if endpoint.endswith("/issues/561/comments?per_page=100"):
+                    return []
+                return []
+            return _api
+
+        with patch.object(ap, "load_frozen_v01_ids", return_value={"phys-old-001"}):
+            # Copilot bot auto-request must NOT block AI pre-screen
+            with patch.object(ap, "gh_api_json", side_effect=make_api([{"login": "Copilot", "type": "Bot"}])):
+                ok_bot, reason_bot = ap.check_apply_eligibility("o/r", 561, {})
+                self.assertTrue(ok_bot, reason_bot)
+            # Real human reviewer still blocks duplicate AI pre-screen
+            with patch.object(ap, "gh_api_json", side_effect=make_api([{"login": "Qiming-Zhu", "type": "User"}])):
+                ok_human, reason_human = ap.check_apply_eligibility("o/r", 561, {})
+                self.assertFalse(ok_human)
+                self.assertIn("requested reviewers", reason_human)
 
 
 if __name__ == "__main__":

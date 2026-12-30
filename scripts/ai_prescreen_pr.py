@@ -290,7 +290,14 @@ def check_apply_eligibility(
                 return False, f"missing mandatory PR-body evidence ({len(missing_ev)} item(s)); deferred to zero-API gate"
         if require_green_ci and not _has_green_pr_ci(repo, pr, env):
             return False, "CI is not green on current head SHA"
-        if pr.get("requested_reviewers"):
+        human_requested = [
+            r for r in (pr.get("requested_reviewers") or [])
+            if isinstance(r, dict)
+            and str(r.get("type") or "").lower() != "bot"
+            and not str(r.get("login") or "").lower().endswith("[bot]")
+            and str(r.get("login") or "").lower() not in {"copilot", "copilot-pull-request-reviewer"}
+        ]
+        if human_requested:
             return False, "already has requested reviewers"
         reviews = gh_api_json(f"repos/{repo}/pulls/{pr_number}/reviews?per_page=100", env, paginate=True) or []
         author_low = str((pr.get("user") or {}).get("login") or "").lower()
@@ -801,7 +808,7 @@ def same_domain_v02_and_open_prs(
     frozen_v01 = load_frozen_v01_ids()
     lines: list[str] = []
     try:
-        v02_items = gh_api_json(f"repos/{repo}/contents/tasks?ref=v0.2", env)
+        v02_items = gh_api_json(f"repos/{repo}/contents/tasks?ref=v0.2-candidates", env)
         if isinstance(v02_items, list):
             v02_same = sorted(
                 str(it.get("name") or "")
