@@ -44,3 +44,29 @@ From the task root, run `python3 authoring/inspect_stars.py > review.svg` and op
 - GPT-6.2 Astra, run 2, reward 1. Euclidean error 77.74 km. Registered the stars, identified the same point in both photographs and jointly fitted the lunar limbs, stellar directions, optical distortion and refraction. Reported 0.42 pixel RMS residual and changes of 24 to 79 km under different optical assumptions.
 
 All four runs succeeded with explicit star matching and physical fitting. Their positions are within 36.6 km of one another, yet all miss the recorded site by 67 to 84 km. This clustering suggests a shared systematic error. Simpler relative registration with a two-dimensional similarity also passes at the widest association limit in all six feature settings. It still requires testing stellar identities against the two rotating Earth frames. The high observed success rate is a saturation risk.
+
+### Why a solver can lose the reference star
+
+All four successful runs matched stars across exposures and kept the two lunar bearings in a shared frame. These runs give little evidence about agents that reject apparent outliers before refining the camera model. Here the most tempting outlier is the one star the survey identifies.
+
+With 70 detections allowed per image, the initial similarity fit places the reference pair 8.23 pixels apart, the largest residual among the 20 matches within 12 pixels. The next largest is 7.04 pixels. An 8-pixel cutoff therefore removes exactly one candidate. The remaining 19 give no solution in the same geometric search. Restoring that pair alone gives a 209 km error, inside the 250 km tolerance. After camera refinement the same pair has a 0.68-pixel residual. A solver that prunes early would have to revisit its rejected matches to recover that identity.
+
+To reproduce this comparison, run the following from the task root. The seventh match is the one selected by the two-view Earth intersection test in `alternatives.py`. The recorded site enters only when measuring position error.
+
+```sh
+PYTHONPATH=authoring python3 - <<'PY'
+from alternatives import X, A, d, idx, first, np
+from simple_fit import fit
+
+_, _, raw, pair = first(X, A)
+i = np.flatnonzero(d < 3)[6]  # match 7 in alternatives.py
+assert pair[i] == idx[i]
+print(np.sort(raw[raw < 12])[-2:], raw[i], d[i])
+for gate in (8, 12):
+    print(gate, fit(70, gate))
+PY
+```
+
+A second choice matters even with the correct star. Reducing each image to one Moon–star separation removes the relative bearing. For match 7, `angle_only.py` fits both separations to within a millionth of a pixel yet misses the site by 286.51 km. The same match with both bearings retained gives 29.4 km. A residual check on the two separations alone would give no warning.
+
+These are controlled comparisons on the submitted photographs. The 8-pixel cutoff was chosen after inspecting the residuals to isolate one match. The blind result remains 4/4. How often other model families make either choice is unknown.
