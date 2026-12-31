@@ -19,7 +19,7 @@ face_policy = "strict_zero_face"
 audio_removed = true
 image_count = 90
 image_resolution = "480x480"
-reward_rule = "3D Euclidean span error at most 12 scan units inclusive."
+reward_rule = "3D Euclidean span error at most 5 scan units inclusive."
 
 [agent]
 timeout_sec = 5400

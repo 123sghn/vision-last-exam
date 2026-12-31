@@ -22,4 +22,4 @@ The origin of each local frame is the midpoint of that piece's tight axis-aligne
 
 Write one UTF-8 JSON object to `/workspace/answer.json` with exactly one key, `span`. Its value must be an array of three finite JSON numbers [dx, dy, dz] in scan units along M's positive x, y and z axes, each between −2000 and 2000 inclusive.
 
-The independently registered reference vector is rounded to 0.00001 scan unit. Euclidean error at most 12 scan units inclusive earns 1. All other answers earn 0, including malformed files, a byte order mark, extra or duplicate keys, trailing non-whitespace, numeric strings, booleans and nonstandard constants. Use a regular file no larger than 4096 bytes.
+The independently registered reference vector is rounded to 0.00001 scan unit. Euclidean error at most 5 scan units inclusive earns 1. All other answers earn 0, including malformed files, a byte order mark, extra or duplicate keys, trailing non-whitespace, numeric strings, booleans and nonstandard constants. Use a regular file no larger than 4096 bytes.

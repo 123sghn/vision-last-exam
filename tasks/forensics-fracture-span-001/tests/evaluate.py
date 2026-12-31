@@ -6,6 +6,8 @@ from decimal import Decimal, InvalidOperation, localcontext
 import stat
 import sys
 
+SPAN_TOLERANCE = Decimal("5")
+
 
 def unique_object(pairs):
     obj = dict(pairs)
@@ -32,7 +34,8 @@ def matches(answer, truth):
         return False
     with localcontext() as ctx:
         ctx.prec = 8300
-        return sum((x - y) ** 2 for x, y in zip(v, truth["span"])) <= Decimal("144")
+        squared_error = sum((x - y) ** 2 for x, y in zip(v, truth["span"]))
+        return squared_error <= SPAN_TOLERANCE ** 2
 
 
 def assess(path, truth):
